@@ -2,8 +2,15 @@ import Foundation
 import Security
 
 final class CookieStore {
-    private let service = "com.b.music.ios"
-    private let account = "bilibili-cookie"
+    private let service: String
+    private let account: String
+    private var lastReadableCookie = ""
+    private let lock = NSLock()
+
+    init(service: String = "com.b.music.ios", account: String = "bilibili-cookie") {
+        self.service = service
+        self.account = account
+    }
     private let cookieAttributeNames: Set<String> = [
         "path",
         "domain",
@@ -15,6 +22,8 @@ final class CookieStore {
     ]
 
     func read() -> String {
+        lock.lock()
+        defer { lock.unlock() }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -25,17 +34,24 @@ final class CookieStore {
 
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
+        if status == errSecItemNotFound {
+            lastReadableCookie = ""
+            return ""
+        }
         guard status == errSecSuccess,
               let data = item as? Data,
               let value = String(data: data, encoding: .utf8)
         else {
-            return ""
+            return lastReadableCookie
         }
 
-        return normalize(value)
+        lastReadableCookie = normalize(value)
+        return lastReadableCookie
     }
 
     func write(_ cookie: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
         let data = Data(normalize(cookie).utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -44,24 +60,33 @@ final class CookieStore {
         ]
 
         let attributes: [String: Any] = [
-            kSecValueData as String: data
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         ]
 
         let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         if updateStatus == errSecSuccess {
+            lastReadableCookie = normalize(cookie)
             return
+        }
+        guard updateStatus == errSecItemNotFound else {
+            throw NSError(domain: NSOSStatusErrorDomain, code: Int(updateStatus))
         }
 
         var addQuery = query
         addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
         let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
         guard addStatus == errSecSuccess else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(addStatus))
         }
+        lastReadableCookie = normalize(cookie)
     }
 
     func clear() throws {
+        lock.lock()
+        defer { lock.unlock() }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -72,6 +97,7 @@ final class CookieStore {
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
         }
+        lastReadableCookie = ""
     }
 
     private func normalize(_ cookie: String) -> String {

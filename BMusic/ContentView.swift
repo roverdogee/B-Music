@@ -4,166 +4,165 @@ import UniformTypeIdentifiers
 import WebKit
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @StateObject private var viewModel = BMusicViewModel()
-    @State private var selectedTab: BMusicTab = .search
-    @State private var showQuickSearch = false
-    @State private var quickSearchText = ""
+    @State private var selectedTab: BMusicTab = .home
 
     var body: some View {
-        TabView(selection: tabSelection) {
+        GeometryReader { proxy in
+            let showsPersistentPlayer = horizontalSizeClass == .regular
+                && verticalSizeClass != .compact && proxy.size.width >= 700
+            HStack(spacing: 0) {
+                mainTabs(showsPersistentPlayer: showsPersistentPlayer)
+                    .environment(\.horizontalSizeClass, showsPersistentPlayer ? .compact : horizontalSizeClass)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if showsPersistentPlayer {
+                    Divider()
+                    PlayerScreen(viewModel: viewModel, isEmbedded: true)
+                        .frame(width: min(520, (proxy.size.width - 1) * 0.5))
+                }
+            }
+            .sheet(isPresented: $viewModel.showLogin) {
+                NavigationStack {
+                    LoginScreen(viewModel: viewModel)
+                        .navigationTitle("B 站登录")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("完成") {
+                                    viewModel.showLogin = false
+                                }
+                            }
+                        }
+                }
+                .presentationDetents([.medium, .large])
+            }
+            .sheet(isPresented: $viewModel.showWebLogin) {
+                NavigationStack {
+                    WebLoginScreen(viewModel: viewModel)
+                        .navigationTitle("网页登录")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("关闭") {
+                                    viewModel.showWebLogin = false
+                                }
+                            }
+                        }
+                }
+            }
+            .sheet(isPresented: $viewModel.showPlaylistPicker) {
+                NavigationStack {
+                    PlaylistPickerScreen(viewModel: viewModel)
+                        .navigationTitle("加入播放列表")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("完成") {
+                                    viewModel.showPlaylistPicker = false
+                                }
+                            }
+                        }
+                }
+                .presentationDetents([.medium, .large])
+                .presentationBackground(Color.clear)
+            }
+            .sheet(isPresented: Binding(
+                get: { viewModel.showPlayer && !showsPersistentPlayer },
+                set: { viewModel.showPlayer = $0 }
+            )) {
+                PlayerScreen(viewModel: viewModel)
+                    .presentationDetents([.large])
+                    .sheet(isPresented: $viewModel.showVideoParts) {
+                        VideoPartsScreen(viewModel: viewModel)
+                    }
+            }
+            .sheet(isPresented: Binding(
+                get: { viewModel.showVideoParts && (showsPersistentPlayer || !viewModel.showPlayer) },
+                set: { viewModel.showVideoParts = $0 }
+            )) {
+                VideoPartsScreen(viewModel: viewModel)
+            }
+            .onChange(of: showsPersistentPlayer) { _, isWide in
+                if isWide { viewModel.showPlayer = false }
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let notice = viewModel.loginNotice {
+                HStack(spacing: 10) {
+                    Image(systemName: "person.crop.circle.badge.exclamationmark")
+                    Text(notice)
+                        .font(.footnote)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("登录") { viewModel.startWebLogin() }
+                        .font(.footnote.weight(.semibold))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(.bar)
+            }
+        }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await viewModel.refreshUser()
+                do { try await Task.sleep(nanoseconds: 120_000_000_000) }
+                catch { return }
+            }
+        }
+    }
+
+    private func mainTabs(showsPersistentPlayer: Bool) -> some View {
+        TabView(selection: $selectedTab) {
             NavigationStack {
                 SearchScreen(viewModel: viewModel)
                     .navigationTitle("首页")
             }
-            .miniPlayerInset(viewModel: viewModel)
+            .miniPlayerInset(viewModel: viewModel, enabled: !showsPersistentPlayer)
             .tabItem {
                 Label("首页", systemImage: "house.fill")
             }
-            .tag(BMusicTab.search)
+            .tag(BMusicTab.home)
 
             NavigationStack {
-                LibraryScreen(viewModel: viewModel)
+                LibraryScreen(viewModel: viewModel, section: .playlists)
             }
-            .miniPlayerInset(viewModel: viewModel)
+            .miniPlayerInset(viewModel: viewModel, enabled: !showsPersistentPlayer)
             .tabItem {
-                Label("资料库", systemImage: "music.note.list")
+                Label("歌单", systemImage: "music.note.list")
             }
-            .tag(BMusicTab.library)
+            .tag(BMusicTab.playlists)
+
+            NavigationStack {
+                LibraryScreen(viewModel: viewModel, section: .following)
+            }
+            .miniPlayerInset(viewModel: viewModel, enabled: !showsPersistentPlayer)
+            .tabItem {
+                Label("UP 主", systemImage: "person.2.fill")
+            }
+            .tag(BMusicTab.following)
 
             NavigationStack {
                 SettingsScreen(viewModel: viewModel)
                     .navigationTitle("设置")
             }
-            .miniPlayerInset(viewModel: viewModel)
+            .miniPlayerInset(viewModel: viewModel, enabled: !showsPersistentPlayer)
             .tabItem {
                 Label("设置", systemImage: "gearshape")
             }
             .tag(BMusicTab.settings)
 
-            Color.clear
-                .tabItem {
-                    Label("搜索", systemImage: "magnifyingglass")
-                }
-                .tag(BMusicTab.quickSearch)
         }
-        .overlay(alignment: .bottom) {
-            if showQuickSearch {
-                QuickSearchDock {
-                    QuickSearchBar(
-                        text: $quickSearchText,
-                        isSearching: viewModel.isSearching
-                    ) {
-                        performQuickSearch()
-                    } close: {
-                        withAnimation(.snappy) {
-                            showQuickSearch = false
-                        }
-                    }
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .sheet(isPresented: $viewModel.showLogin) {
-            NavigationStack {
-                LoginScreen(viewModel: viewModel)
-                    .navigationTitle("B 站登录")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("完成") {
-                                viewModel.showLogin = false
-                            }
-                        }
-                    }
-            }
-            .presentationDetents([.medium, .large])
-        }
-        .sheet(isPresented: $viewModel.showWebLogin) {
-            NavigationStack {
-                WebLoginScreen(viewModel: viewModel)
-                    .navigationTitle("网页登录")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("关闭") {
-                                viewModel.showWebLogin = false
-                            }
-                        }
-                    }
-            }
-        }
-        .sheet(isPresented: $viewModel.showPlaylistPicker) {
-            NavigationStack {
-                PlaylistPickerScreen(viewModel: viewModel)
-                    .navigationTitle("加入播放列表")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("完成") {
-                                viewModel.showPlaylistPicker = false
-                            }
-                        }
-                    }
-            }
-            .presentationDetents([.medium, .large])
-            .presentationBackground(Color.clear)
-        }
-        .sheet(isPresented: $viewModel.showPlayer) {
-            PlayerScreen(viewModel: viewModel)
-                .presentationDetents([.large])
-                .sheet(isPresented: $viewModel.showVideoParts) {
-                    VideoPartsScreen(viewModel: viewModel)
-                }
-        }
-        .sheet(isPresented: Binding(
-            get: { viewModel.showVideoParts && !viewModel.showPlayer },
-            set: { viewModel.showVideoParts = $0 }
-        )) {
-            VideoPartsScreen(viewModel: viewModel)
-        }
-        .task {
-            await viewModel.refreshUser()
-        }
-    }
-
-    private var tabSelection: Binding<BMusicTab> {
-        Binding {
-            selectedTab
-        } set: { newValue in
-            if newValue == .quickSearch {
-                quickSearchText = viewModel.searchText
-                withAnimation(.snappy) {
-                    showQuickSearch = true
-                }
-            } else {
-                selectedTab = newValue
-                withAnimation(.snappy) {
-                    showQuickSearch = false
-                }
-            }
-        }
-    }
-
-    private func performQuickSearch() {
-        let keyword = quickSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty else {
-            return
-        }
-
-        viewModel.searchText = keyword
-        selectedTab = .search
-        withAnimation(.snappy) {
-            showQuickSearch = false
-        }
-        Task { await viewModel.search(reset: true) }
     }
 }
 
 private enum BMusicTab: Hashable {
-    case search
-    case library
+    case home
+    case playlists
+    case following
     case settings
-    case quickSearch
 }
 
 enum BMusicResultSort: String, CaseIterable, Identifiable {
@@ -205,37 +204,16 @@ enum BMusicResultSort: String, CaseIterable, Identifiable {
     }
 }
 
-private struct QuickSearchDock<Content: View>: View {
-    @ViewBuilder var content: Content
 
-    var body: some View {
-        VStack(spacing: 0) {
-            content
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
-        }
-        .frame(maxWidth: .infinity)
-        .background {
-            Rectangle()
-                .fill(.regularMaterial)
-                .ignoresSafeArea(.keyboard, edges: .bottom)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(.regularMaterial)
-                .frame(height: 10)
-                .offset(y: 10)
-        }
-    }
-}
 
 private extension View {
-    func miniPlayerInset(viewModel: BMusicViewModel) -> some View {
+    func miniPlayerInset(viewModel: BMusicViewModel, enabled: Bool = true) -> some View {
         safeAreaInset(edge: .bottom, spacing: 8) {
-            MiniPlayer(viewModel: viewModel)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
+            if enabled {
+                MiniPlayer(viewModel: viewModel)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
         }
     }
 }
@@ -400,52 +378,7 @@ private struct SearchScreen: View {
     }
 }
 
-private struct QuickSearchBar: View {
-    @Binding var text: String
-    let isSearching: Bool
-    let submit: () -> Void
-    let close: () -> Void
-    @FocusState private var isFocused: Bool
 
-    var body: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-
-                TextField("搜索音乐，或粘贴 BV 号 / B 站链接", text: $text)
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-                    .focused($isFocused)
-                    .onSubmit(submit)
-
-                if !text.isEmpty {
-                    Button {
-                        text = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 46)
-            .background(.bar, in: Capsule())
-
-            Button(action: close) {
-                Image(systemName: "xmark")
-                    .font(.callout.weight(.semibold))
-                    .frame(width: 34, height: 34)
-            }
-            .buttonStyle(.glass)
-        }
-        .onAppear {
-            isFocused = true
-        }
-    }
-}
 
 private struct RecommendationCloudView: View {
     let recommendations: [BMusicRecommendation]
@@ -562,82 +495,16 @@ private struct FlowLayout: Layout {
     }
 }
 
-private enum LibrarySection: String, CaseIterable, Identifiable {
-    case playlists = "播放列表"
-    case following = "我的关注"
-
-    var id: String { rawValue }
+private enum LibrarySection: String {
+    case playlists = "歌单"
+    case following = "UP 主"
 }
 
 private struct LibraryScreen: View {
     @ObservedObject var viewModel: BMusicViewModel
-    @State private var selectedSection: LibrarySection = .playlists
+    let section: LibrarySection
     @State private var showNewPlaylist = false
     @State private var newPlaylistName = ""
-
-    private var selectedSectionBinding: Binding<LibrarySection> {
-        Binding(
-            get: { selectedSection },
-            set: { selectSection($0) }
-        )
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            LibrarySectionPicker(selectedSection: selectedSectionBinding)
-                .padding(.horizontal)
-                .padding(.top, 8)
-                .padding(.bottom, 6)
-                .background(Color(.systemGroupedBackground))
-
-            TabView(selection: selectedSectionBinding) {
-                LibrarySectionPage(
-                    viewModel: viewModel,
-                    section: .playlists,
-                    showNewPlaylist: $showNewPlaylist,
-                    newPlaylistName: $newPlaylistName
-                )
-                .tag(LibrarySection.playlists)
-
-                LibrarySectionPage(
-                    viewModel: viewModel,
-                    section: .following,
-                    showNewPlaylist: $showNewPlaylist,
-                    newPlaylistName: $newPlaylistName
-                )
-                .tag(LibrarySection.following)
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-        }
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle("资料库")
-        .alert("新建播放列表", isPresented: $showNewPlaylist) {
-            TextField("名称", text: $newPlaylistName)
-            Button("取消", role: .cancel) {}
-            Button("创建") {
-                viewModel.createPlaylist(named: newPlaylistName)
-            }
-        } message: {
-            Text("给这个列表起个名字。")
-        }
-    }
-
-    private func selectSection(_ section: LibrarySection) {
-        guard section != selectedSection else {
-            return
-        }
-
-        withAnimation(.snappy(duration: 0.28)) {
-            selectedSection = section
-        }
-    }
-}
-
-private struct LibrarySectionPage: View {
-    @ObservedObject var viewModel: BMusicViewModel
-    let section: LibrarySection
-    @Binding var showNewPlaylist: Bool
-    @Binding var newPlaylistName: String
 
     var body: some View {
         List {
@@ -649,19 +516,17 @@ private struct LibrarySectionPage: View {
             )
         }
         .listStyle(.insetGrouped)
-    }
-}
-
-private struct LibrarySectionPicker: View {
-    @Binding var selectedSection: LibrarySection
-
-    var body: some View {
-        Picker("资料库分类", selection: $selectedSection) {
-            ForEach(LibrarySection.allCases) { section in
-                Text(section.rawValue).tag(section)
+        .navigationTitle(section.rawValue)
+        .navigationBarTitleDisplayMode(.large)
+        .alert("新建播放列表", isPresented: $showNewPlaylist) {
+            TextField("名称", text: $newPlaylistName)
+            Button("取消", role: .cancel) {}
+            Button("创建") {
+                viewModel.createPlaylist(named: newPlaylistName)
             }
+        } message: {
+            Text("给这个列表起个名字。")
         }
-        .pickerStyle(.segmented)
     }
 }
 
@@ -1343,7 +1208,8 @@ private struct SettingsScreen: View {
     var body: some View {
         List {
             Section("账号") {
-                LabeledContent("登录状态", value: viewModel.isLoggedIn ? viewModel.userDisplayName : "未登录")
+                LabeledContent("登录状态", value: viewModel.hasVerifiedLoginStatus
+                    ? (viewModel.isLoggedIn ? viewModel.userDisplayName : "未登录") : "登录状态待验证")
                 Button("网页登录") {
                     viewModel.startWebLogin()
                 }
@@ -1466,8 +1332,6 @@ private struct SettingsScreen: View {
             Section("关于") {
                 LabeledContent("应用", value: "B-Music")
                 LabeledContent("版本", value: viewModel.appVersionText)
-                Text("使用 iOS 原生界面承载 ENO-M 的搜索、登录与播放能力。")
-                    .foregroundStyle(.secondary)
             }
         }
         .listStyle(.insetGrouped)
@@ -2085,12 +1949,13 @@ private final class BMusicImageMemoryCache {
 
 private struct PlayerScreen: View {
     @ObservedObject var viewModel: BMusicViewModel
+    var isEmbedded = false
 
     var body: some View {
         NavigationStack {
             GeometryReader { proxy in
                 ZStack {
-                    PlayerDynamicBackground(item: viewModel.currentItem)
+                    PlayerDynamicBackground(item: viewModel.currentItem, extendsIntoSafeArea: !isEmbedded)
 
                     ScrollView {
                         VStack(spacing: 14) {
@@ -2106,26 +1971,31 @@ private struct PlayerScreen: View {
                             }
                         }
                         .padding(.horizontal, 24)
-                        .padding(.top, 8)
+                        .padding(.top, isEmbedded ? 44 : 8)
                         .padding(.bottom, 24)
                     }
                 }
             }
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        viewModel.showPlayer = false
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.headline.weight(.semibold))
+                if !isEmbedded {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            viewModel.showPlayer = false
+                        } label: {
+                            Image(systemName: "chevron.down")
+                                .font(.headline.weight(.semibold))
+                        }
+                        .accessibilityLabel("收起播放器")
                     }
-                    .accessibilityLabel("收起播放器")
                 }
 
-                ToolbarItem(placement: .principal) {
-                    Text("正在播放")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                if !isEmbedded {
+                    ToolbarItem(placement: .principal) {
+                        Text("正在播放")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
             .task(id: viewModel.currentItem?.bvid) {
@@ -2137,6 +2007,7 @@ private struct PlayerScreen: View {
 
 private struct PlayerDynamicBackground: View {
     let item: BMusicVideo?
+    var extendsIntoSafeArea = true
     @State private var palette = BMusicPlayerPalette.default
 
     var body: some View {
@@ -2163,7 +2034,7 @@ private struct PlayerDynamicBackground: View {
                 .fill(.ultraThinMaterial)
                 .opacity(0.54)
         }
-        .ignoresSafeArea()
+        .ignoresSafeArea(extendsIntoSafeArea ? .all : [])
         .task(id: item?.id) {
             await updatePalette()
         }
@@ -2638,6 +2509,8 @@ final class BMusicViewModel: ObservableObject {
     @Published var showLogin = false
     @Published var showWebLogin = false
     @Published var isLoggedIn = false
+    @Published var hasVerifiedLoginStatus = false
+    @Published var loginNotice: String?
     @Published var userDisplayName = "未登录"
     @Published var loginQRImage: UIImage?
     @Published var loginMessage = "使用哔哩哔哩客户端扫码登录。"
@@ -2682,6 +2555,7 @@ final class BMusicViewModel: ObservableObject {
     private var hasMore = true
     private var loginTask: Task<Void, Never>?
     private var lastWebLoginCookie = ""
+    private var loginValidationID = UUID()
     private var playbackRequestID = UUID()
     private var videoSelectionRequestID = UUID()
     private var videoPartsCache: [String: [BMusicVideo]] = [:]
@@ -2841,14 +2715,24 @@ final class BMusicViewModel: ObservableObject {
     }
 
     func refreshUser() async {
+        let requestID = UUID()
+        loginValidationID = requestID
+        let cookie = cookieStore.read()
         do {
-            let response = try await loginClient.fetchUserInfo()
+            let response = try await loginClient.fetchUserInfo(cookieOverride: cookie)
+            guard !Task.isCancelled, loginValidationID == requestID, cookieStore.read() == cookie else { return }
             let info = (response as? [String: Any])?["info"] as? [String: Any]
-            isLoggedIn = info?["isLogin"] as? Bool ?? false
+            guard let loggedIn = info?["isLogin"] as? Bool else { return }
+            let wasLoggedIn = isLoggedIn
+            isLoggedIn = loggedIn
+            hasVerifiedLoginStatus = true
             userDisplayName = isLoggedIn ? (info?["uname"] as? String ?? "已登录") : "未登录"
+            loginNotice = isLoggedIn ? nil : (wasLoggedIn || cookie.contains("SESSDATA=")
+                ? "B 站登录已失效，部分功能需要重新登录。"
+                : "尚未登录 B 站，部分在线功能可能受限。")
         } catch {
-            isLoggedIn = false
-            userDisplayName = "未登录"
+            // A timeout or service failure does not prove that the stored login expired.
+            return
         }
     }
 
@@ -2901,6 +2785,7 @@ final class BMusicViewModel: ObservableObject {
             return
         } catch {
             errorMessage = error.localizedDescription
+            Task { await refreshUser() }
         }
     }
 
@@ -3495,6 +3380,7 @@ final class BMusicViewModel: ObservableObject {
             return
         } catch {
             artistErrorMessages[artist.id] = error.localizedDescription
+            Task { await refreshUser() }
         }
     }
 
@@ -3526,6 +3412,7 @@ final class BMusicViewModel: ObservableObject {
             return
         } catch {
             artistErrorMessages[artist.id] = error.localizedDescription
+            Task { await refreshUser() }
         }
     }
 
@@ -3611,7 +3498,6 @@ final class BMusicViewModel: ObservableObject {
 
     func playSelectedPart(_ item: BMusicVideo) async {
         let parts = selectedVideoParts
-        showVideoParts = false
         if selectsPartForNextPlayback {
             playNextInQueue(item)
         } else {
@@ -4002,6 +3888,9 @@ final class BMusicViewModel: ObservableObject {
             let response = try await loginClient.acceptWebLoginCookie(cookie)
             let info = (response as? [String: Any])?["info"] as? [String: Any]
             isLoggedIn = info?["isLogin"] as? Bool ?? true
+            hasVerifiedLoginStatus = true
+            loginValidationID = UUID()
+            loginNotice = nil
             userDisplayName = info?["uname"] as? String ?? "已登录"
             loginMessage = "网页登录成功。"
             webLoginMessage = "已登录：\(userDisplayName)"
@@ -4013,10 +3902,13 @@ final class BMusicViewModel: ObservableObject {
     }
 
     func logout() async {
+        loginValidationID = UUID()
         loginTask?.cancel()
         try? cookieStore.clear()
         clearWebLoginCookies()
         isLoggedIn = false
+        hasVerifiedLoginStatus = true
+        loginNotice = "尚未登录 B 站，部分在线功能可能受限。"
         userDisplayName = "未登录"
         loginQRImage = nil
         loginMessage = "已退出登录。"

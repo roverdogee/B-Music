@@ -226,11 +226,7 @@ final class BiliApiClient {
             throw BiliApiError.invalidResponse("Bilibili API returned HTTP \(httpResponse.statusCode)")
         }
 
-        do {
-            return try JSONSerialization.jsonObject(with: data)
-        } catch {
-            throw BiliApiError.invalidResponse("Bilibili API returned a non-JSON response")
-        }
+        return try decodeVideoListResponse(data)
     }
 
     func resolveBVID(from input: String) async throws -> String? {
@@ -302,11 +298,7 @@ final class BiliApiClient {
             throw BiliApiError.invalidResponse("Bilibili API returned HTTP \(httpResponse.statusCode)")
         }
 
-        do {
-            return try JSONSerialization.jsonObject(with: data)
-        } catch {
-            throw BiliApiError.invalidResponse("Bilibili API returned a non-JSON response")
-        }
+        return try decodeVideoListResponse(data)
     }
 
     func musicRanking(rid: Int, limit: Int = 30) async throws -> Any {
@@ -410,6 +402,18 @@ final class BiliApiClient {
         } catch {
             throw BiliApiError.invalidResponse("Bilibili API returned a non-JSON response")
         }
+    }
+
+    private func decodeVideoListResponse(_ data: Data) throws -> Any {
+        let object = try JSONSerialization.jsonObject(with: data)
+        guard let root = object as? [String: Any], let code = root["code"] as? NSNumber else {
+            throw BiliApiError.invalidResponse("B 站返回了无效的列表数据。")
+        }
+        guard code.intValue == 0 else {
+            let message = root["message"] as? String ?? "请稍后重试"
+            throw BiliApiError.invalidResponse("B 站请求失败（\(code.intValue)）：\(message)")
+        }
+        return object
     }
 
     private func logRequest(query: String, url: URL, cookie: String) {

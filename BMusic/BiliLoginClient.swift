@@ -121,16 +121,16 @@ final class BiliLoginClient {
     func fetchUserInfo(cookieOverride: String? = nil) async throws -> Any {
         let json = try await requestJSON(URL(string: "https://api.bilibili.com/x/web-interface/nav")!, cookieOverride: cookieOverride)
         guard let dict = json as? [String: Any],
-              let code = dict["code"] as? NSNumber,
-              code.intValue == 0,
-              let data = dict["data"] as? [String: Any]
-        else {
+              let code = dict["code"] as? NSNumber else { throw BiliLoginError.invalidResponse }
+        if code.intValue == -101 {
             return ["info": ["isLogin": false]]
         }
+        guard code.intValue == 0, let data = dict["data"] as? [String: Any],
+              let isLogin = data["isLogin"] as? Bool else { throw BiliLoginError.invalidResponse }
 
         return [
             "info": [
-                "isLogin": (data["isLogin"] as? Bool) ?? false,
+                "isLogin": isLogin,
                 "uname": data["uname"] as? String ?? "",
                 "face": data["face"] as? String ?? ""
             ]
@@ -176,6 +176,8 @@ final class BiliLoginClient {
         }
 
         let (data, response) = try await session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode) else { throw BiliLoginError.invalidResponse }
         let json = try JSONSerialization.jsonObject(with: data)
         return (json, response as? HTTPURLResponse)
     }
