@@ -2,6 +2,12 @@
 
 当前版本：`1.0.2`。版本变更见 [更新日志](CHANGELOG.md)。
 
+## 源代码与分发
+
+B-Music 自 2026-10-27 起按闭源项目维护，源代码仓库仅供获得授权的维护者使用，不再公开提供源码。项目自有代码的使用限制见 [LICENSE](LICENSE)；第三方代码、素材和既有授权不受本声明替代。
+
+目前正在准备 App Store 分发，尚未代表已通过审核或获得任何第三方平台、内容或商标授权。上架前检查事项见 [App Store 上架准备](APP_STORE_CHECKLIST.md)。
+
 B-Music 是一个使用 iOS 原生界面重建的 B 站音乐播放器。项目目标是把 ENO-M iOS 已经验证过的搜索、登录、解析播放、资料库和播放控制能力，改成更接近系统 App 的 SwiftUI 原生体验。
 
 当前工程使用 `SwiftUI`、`AVAudioEngine`、`MediaPlayer`、`NavigationStack`、`TabView`、`List`、`Sheet` 等 iOS 原生能力构建，不再以 WebView 壳作为主要界面。
