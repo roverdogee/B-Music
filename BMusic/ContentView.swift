@@ -508,6 +508,9 @@ private struct LibraryScreen: View {
 
     var body: some View {
         List {
+            if section == .following {
+                UPArtistSearchContent(viewModel: viewModel)
+            }
             LibraryHomeContent(
                 viewModel: viewModel,
                 selectedSection: section,
@@ -526,6 +529,171 @@ private struct LibraryScreen: View {
             }
         } message: {
             Text("给这个列表起个名字。")
+        }
+    }
+}
+
+private struct UPArtistSearchContent: View {
+    @ObservedObject var viewModel: BMusicViewModel
+    @State private var text = ""
+    @State private var submittedQuery = ""
+    @State private var results: [BiliUserSearchResult] = []
+    @State private var isSearching = false
+    @State private var errorMessage: String?
+    @State private var nextPage = 1
+    @State private var hasMore = false
+    @State private var requestID = UUID()
+    @State private var searchTask: Task<Void, Never>?
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        Section {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.secondary)
+                TextField("搜索 B 站 UP 主", text: $text)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .focused($isFocused)
+                    .onSubmit { startSearch() }
+                if !text.isEmpty {
+                    Button { clearSearch() } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("清除 UP 主搜索")
+                }
+                Button { startSearch() } label: {
+                    Text("搜索")
+                }
+                .buttonStyle(.borderless)
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isSearching)
+            }
+        }
+        .onChange(of: text) { _, newValue in
+            if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { clearSearch() }
+        }
+        .onDisappear { cancelSearch() }
+
+        if !submittedQuery.isEmpty {
+            Section {
+                ForEach(results) { user in
+                    let artist = BMusicArtist(id: user.id, name: user.name.cleanedHTML())
+                    let followed = viewModel.isFavoriteArtist(artist)
+                    HStack(spacing: 12) {
+                        NavigationLink {
+                            ArtistDetailScreen(viewModel: viewModel, artist: artist)
+                        } label: {
+                            HStack(spacing: 10) {
+                                CachedRemoteImage(url: user.avatarURL) {
+                                    Image(systemName: "person.crop.circle.fill")
+                                        .resizable()
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(width: 40, height: 40)
+                                .clipShape(Circle())
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(artist.name)
+                                        .font(.body)
+                                        .lineLimit(2)
+                                    Text(user.followerCountText)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text("UID \(String(artist.id))")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        Button(followed ? "已关注" : "关注") {
+                            viewModel.addFavoriteArtist(artist)
+                        }
+                        .font(.subheadline)
+                        .buttonStyle(.borderless)
+                        .frame(minWidth: 60, minHeight: 40)
+                        .disabled(followed)
+                        .accessibilityLabel("\(artist.name)，\(followed ? "已关注" : "关注")")
+                    }
+                }
+                if isSearching {
+                    HStack(spacing: 10) {
+                        ProgressView()
+                        Text("正在搜索 UP 主")
+                            .foregroundStyle(.secondary)
+                    }
+                } else if let errorMessage {
+                    Text(errorMessage)
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                    Button("重试") { startSearch(loadMore: !results.isEmpty) }
+                } else if results.isEmpty {
+                    Text("没有找到相关 UP 主，换个关键词试试。")
+                        .foregroundStyle(.secondary)
+                } else if hasMore {
+                    Button("加载更多 UP 主") { startSearch(loadMore: true) }
+                }
+            } header: {
+                HStack {
+                    Text("“\(submittedQuery)”的搜索结果")
+                        .lineLimit(2)
+                    Spacer()
+                    Button("收起") { clearSearch() }
+                        .font(.caption)
+                }
+            } footer: {
+                Text("关注后保存到本 App 的“我的关注”，不会更改 B 站账号的关注。")
+            }
+        }
+    }
+
+    private func cancelSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+        requestID = UUID()
+        isSearching = false
+    }
+
+    private func clearSearch() {
+        cancelSearch()
+        text = ""
+        submittedQuery = ""
+        results = []
+        errorMessage = nil
+        hasMore = false
+        nextPage = 1
+    }
+
+    private func startSearch(loadMore: Bool = false) {
+        let keyword = (loadMore ? submittedQuery : text).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return }
+        cancelSearch()
+        if !loadMore {
+            submittedQuery = keyword
+            results = []
+            nextPage = 1
+            hasMore = false
+        }
+        isFocused = false
+        isSearching = true
+        errorMessage = nil
+        let id = requestID
+        let page = nextPage
+        searchTask = Task { @MainActor in
+            do {
+                let response = try await viewModel.searchBilibiliArtists(keyword: keyword, page: page)
+                guard !Task.isCancelled, requestID == id else { return }
+                let existing = Set(results.map(\.id))
+                results.append(contentsOf: response.users.filter { !existing.contains($0.id) })
+                nextPage = page + 1
+                hasMore = response.hasMore
+                isSearching = false
+            } catch {
+                guard !Task.isCancelled, requestID == id else { return }
+                isSearching = false
+                if !error.isCancellation { errorMessage = error.localizedDescription }
+            }
         }
     }
 }
@@ -591,7 +759,7 @@ private struct LibraryHomeContent: View {
             }
         case .following:
             if viewModel.favoriteArtists.isEmpty {
-                ContentUnavailableView("还没有关注 UP 主", systemImage: "person.crop.circle.badge.plus", description: Text("在正在播放页点歌手名称进入主页后，可以收藏到这里。"))
+                ContentUnavailableView("还没有关注 UP 主", systemImage: "person.crop.circle.badge.plus", description: Text("搜索 B 站 UP 主，点击关注即可保存到这里。"))
             } else {
                 Section("我的关注") {
                     ForEach(viewModel.favoriteArtists) { artist in
@@ -3314,6 +3482,10 @@ final class BMusicViewModel: ObservableObject {
 
     func isFavoriteArtist(_ artist: BMusicArtist) -> Bool {
         favoriteArtists.contains { $0.id == artist.id }
+    }
+
+    func searchBilibiliArtists(keyword: String, page: Int) async throws -> BiliUserSearchPage {
+        try await apiClient.searchUsers(keyword: keyword, page: page)
     }
 
     func toggleFavoriteArtist(_ artist: BMusicArtist) {

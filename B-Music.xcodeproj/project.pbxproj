@@ -13,8 +13,8 @@
 		2D1A001C2C00100100A00001 /* BiliApiClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A001D2C00100100A00001 /* BiliApiClient.swift */; };
 		2D1A001E2C00100100A00001 /* BiliLoginClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A001F2C00100100A00001 /* BiliLoginClient.swift */; };
 		2D1A00202C00100100A00001 /* NativeAudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A00212C00100100A00001 /* NativeAudioPlayer.swift */; };
-		2D1A00242C00100100A00001 /* BMusicAudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A00252C00100100A00001 /* BMusicAudioEngine.swift */; };
 		2D1A00232C00100100A00001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2D1A00222C00100100A00001 /* Assets.xcassets */; };
+		2D1A00242C00100100A00001 /* BMusicAudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A00252C00100100A00001 /* BMusicAudioEngine.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -26,8 +26,8 @@
 		2D1A001D2C00100100A00001 /* BiliApiClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiliApiClient.swift; sourceTree = "<group>"; };
 		2D1A001F2C00100100A00001 /* BiliLoginClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiliLoginClient.swift; sourceTree = "<group>"; };
 		2D1A00212C00100100A00001 /* NativeAudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAudioPlayer.swift; sourceTree = "<group>"; };
-		2D1A00252C00100100A00001 /* BMusicAudioEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BMusicAudioEngine.swift; sourceTree = "<group>"; };
 		2D1A00222C00100100A00001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		2D1A00252C00100100A00001 /* BMusicAudioEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BMusicAudioEngine.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -108,7 +108,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 2D1A00162C00100100A00001 /* Build configuration list for PBXProject "BMusic" */;
+			buildConfigurationList = 2D1A00162C00100100A00001 /* Build configuration list for PBXProject "B-Music" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -189,7 +189,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = 7U9SY9W768;
+				DEVELOPMENT_TEAM = 677H6JJLFN;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -252,7 +252,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = 7U9SY9W768;
+				DEVELOPMENT_TEAM = 677H6JJLFN;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -282,16 +282,19 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_ASSET_PATHS = "";
+				DEVELOPMENT_TEAM = 677H6JJLFN;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = BMusic/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.2;
-				PRODUCT_BUNDLE_IDENTIFIER = com.b.music.ios;
+				MARKETING_VERSION = 1.0.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.bmusic.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -306,16 +309,19 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_ASSET_PATHS = "";
+				DEVELOPMENT_TEAM = 677H6JJLFN;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = BMusic/Info.plist;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.music";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.2;
-				PRODUCT_BUNDLE_IDENTIFIER = com.b.music.ios;
+				MARKETING_VERSION = 1.0.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.bmusic.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
@@ -326,7 +332,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		2D1A00162C00100100A00001 /* Build configuration list for PBXProject "BMusic" */ = {
+		2D1A00162C00100100A00001 /* Build configuration list for PBXProject "B-Music" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				2D1A00142C00100100A00001 /* Debug */,
