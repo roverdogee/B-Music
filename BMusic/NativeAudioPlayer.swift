@@ -915,6 +915,12 @@ actor BMusicAudioCache {
         return url
     }
 
+    func availableCacheIDs() -> Set<String> {
+        Set(entries.values.filter {
+            fileManager.fileExists(atPath: cacheDirectory.appendingPathComponent($0.fileName).path)
+        }.map(\.id))
+    }
+
     func prune(keeping keepIDs: Set<String>) {
         let retainedFiles = Set(entries.filter { keepIDs.contains($0.key) }.map { $0.value.fileName })
         for (id, entry) in entries where !keepIDs.contains(id) {

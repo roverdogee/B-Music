@@ -15,6 +15,7 @@
 		2D1A00202C00100100A00001 /* NativeAudioPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A00212C00100100A00001 /* NativeAudioPlayer.swift */; };
 		2D1A00232C00100100A00001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2D1A00222C00100100A00001 /* Assets.xcassets */; };
 		2D1A00242C00100100A00001 /* BMusicAudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A00252C00100100A00001 /* BMusicAudioEngine.swift */; };
+		2D1A00262C00100100A00001 /* BMusicCarPlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A00272C00100100A00001 /* BMusicCarPlay.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +29,8 @@
 		2D1A00212C00100100A00001 /* NativeAudioPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeAudioPlayer.swift; sourceTree = "<group>"; };
 		2D1A00222C00100100A00001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		2D1A00252C00100100A00001 /* BMusicAudioEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BMusicAudioEngine.swift; sourceTree = "<group>"; };
+		2D1A00272C00100100A00001 /* BMusicCarPlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BMusicCarPlay.swift; sourceTree = "<group>"; };
+		2D1A00282C00100100A00001 /* BMusic.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BMusic.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -67,6 +70,8 @@
 				2D1A001F2C00100100A00001 /* BiliLoginClient.swift */,
 				2D1A00212C00100100A00001 /* NativeAudioPlayer.swift */,
 				2D1A00252C00100100A00001 /* BMusicAudioEngine.swift */,
+				2D1A00272C00100100A00001 /* BMusicCarPlay.swift */,
+				2D1A00282C00100100A00001 /* BMusic.entitlements */,
 				2D1A000A2C00100100A00001 /* Info.plist */,
 				2D1A00222C00100100A00001 /* Assets.xcassets */,
 			);
@@ -149,6 +154,7 @@
 				2D1A001E2C00100100A00001 /* BiliLoginClient.swift in Sources */,
 				2D1A00202C00100100A00001 /* NativeAudioPlayer.swift in Sources */,
 				2D1A00242C00100100A00001 /* BMusicAudioEngine.swift in Sources */,
+				2D1A00262C00100100A00001 /* BMusicCarPlay.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -281,8 +287,9 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
+				CODE_SIGN_ENTITLEMENTS = BMusic/BMusic.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = 677H6JJLFN;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -293,7 +300,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.3;
+				MARKETING_VERSION = 1.0.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bmusic.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -308,8 +315,9 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
+				CODE_SIGN_ENTITLEMENTS = BMusic/BMusic.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = 677H6JJLFN;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -320,7 +328,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.3;
+				MARKETING_VERSION = 1.0.4;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bmusic.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;

@@ -7,7 +7,7 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @StateObject private var viewModel = BMusicViewModel()
+    @StateObject private var viewModel = BMusicViewModel.shared
     @State private var selectedTab: BMusicTab = .home
 
     var body: some View {
@@ -2095,7 +2095,7 @@ private struct CachedRemoteImage<Placeholder: View>: View {
     }
 }
 
-private final class BMusicImageMemoryCache {
+final class BMusicImageMemoryCache {
     static let shared = BMusicImageMemoryCache()
 
     private let cache = NSCache<NSURL, UIImage>()
@@ -2654,6 +2654,7 @@ final class BMusicPlaybackProgress: ObservableObject {
 
 @MainActor
 final class BMusicViewModel: ObservableObject {
+    static let shared = BMusicViewModel()
     @Published var searchText = ""
     @Published var searchSort: BMusicResultSort = .default
     @Published var hasSearchContext = false
@@ -2715,7 +2716,7 @@ final class BMusicViewModel: ObservableObject {
     private lazy var apiClient = BiliApiClient(cookieStore: cookieStore)
     private lazy var loginClient = BiliLoginClient(cookieStore: cookieStore)
     private var audioPlayer: NativeAudioPlayer!
-    private let libraryStore = BMusicLibraryStore()
+    private let libraryStore: BMusicLibraryStore
     private let cachePreferencesStore = BMusicCachePreferencesStore()
     private let playbackPreferencesStore = BMusicPlaybackPreferencesStore()
     private let recommendationStore = BMusicRecommendationStore()
@@ -2870,7 +2871,8 @@ final class BMusicViewModel: ObservableObject {
         return try await task.value
     }
 
-    init() {
+    init(libraryStore: BMusicLibraryStore = BMusicLibraryStore()) {
+        self.libraryStore = libraryStore
         audioPlayer = NativeAudioPlayer { [weak self] event, payload in
             Task { @MainActor in
                 self?.handleAudioEvent(event, payload: payload)
