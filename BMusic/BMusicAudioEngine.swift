@@ -14,23 +14,33 @@ final class BMusicAudioEngine {
     private var equalizerTask: Task<Void, Never>?
     private var targetGains: [Float] = Array(repeating: 0, count: 10)
     private var playbackVolume: Float = 1
-    private(set) var isPlaying = false
+    private var fileIsPlaying = false
+    private var stream: BMusicStreamPlayer?
+    var isPlaying: Bool { stream?.isPlaying ?? fileIsPlaying }
     var onEnded: (() -> Void)?
     var onFailure: ((Error) -> Void)?
+    var onBufferingChanged: ((Bool) -> Void)?
 
     init(audioEngine: AVAudioEngine = AVAudioEngine()) {
         self.audioEngine = audioEngine
         attachNodes()
     }
 
-    var hasAudio: Bool { audioFile != nil }
+    var hasAudio: Bool { audioFile != nil || stream != nil }
+    var isStreaming: Bool { stream != nil }
+
+    func ownsEngine(_ engine: AVAudioEngine?) -> Bool {
+        engine === audioEngine || stream?.ownsEngine(engine) == true
+    }
 
     var duration: Double {
+        if let stream { return stream.duration }
         guard let audioFile else { return 0 }
         return Double(audioFile.length) / audioFile.processingFormat.sampleRate
     }
 
     var position: Double {
+        if let stream { return stream.position }
         if isPlaying,
            let time = playerNode.lastRenderTime,
            let playerTime = playerNode.playerTime(forNodeTime: time),
@@ -57,14 +67,26 @@ final class BMusicAudioEngine {
         try configureGraph(format: file.processingFormat)
     }
 
+    func loadStream(url: URL, duration: Double, startPosition: Double = 0) {
+        stop()
+        let stream = BMusicStreamPlayer(url: url, duration: duration, volume: 1, startPosition: startPosition)
+        self.stream = stream
+        stream.onEnded = { [weak self] in self?.onEnded?() }
+        stream.onFailure = { [weak self] error in self?.onFailure?(error) }
+        stream.onBufferingChanged = { [weak self] buffering in self?.onBufferingChanged?(buffering) }
+        stream.setEqualizer(gains: targetGains)
+    }
+
     func setVolume(_ volume: Float) {
         playbackVolume = min(1, max(0, volume))
+        stream?.setVolume(playbackVolume)
         playerNode.volume = playbackVolume
     }
 
     func setEqualizer(gains: [Float], animated: Bool = true) {
         guard gains.count == equalizer.bands.count else { return }
         targetGains = gains
+        stream?.setEqualizer(gains: gains, animated: animated)
         equalizerTask?.cancel()
         let initialGains = equalizer.bands.map(\.gain)
         let initialGlobalGain = equalizer.globalGain
@@ -90,6 +112,7 @@ final class BMusicAudioEngine {
     }
 
     func play() throws {
+        if let stream { stream.play(); return }
         guard let file = audioFile else { return }
         if isPlaying && audioEngine.isRunning && playerNode.isPlaying { return }
         if isPlaying { pause() }
@@ -99,9 +122,10 @@ final class BMusicAudioEngine {
     }
 
     func pause() {
+        if let stream { stream.pause(); return }
         lastKnownPosition = position
         scheduleID = UUID()
-        isPlaying = false
+        fileIsPlaying = false
         playerNode.stop()
         audioEngine.pause()
     }
@@ -113,12 +137,14 @@ final class BMusicAudioEngine {
     }
 
     var outputDiagnostics: String {
+        if let stream { return stream.diagnostics }
         let hardware = audioEngine.outputNode.outputFormat(forBus: 0)
         let mixer = audioEngine.mainMixerNode.outputFormat(forBus: 0)
         return "hardware=\(hardware.sampleRate)Hz/\(hardware.channelCount)ch mixer=\(mixer.sampleRate)Hz/\(mixer.channelCount)ch running=\(audioEngine.isRunning) playerGain=\(playerNode.volume) mixerGain=\(audioEngine.mainMixerNode.outputVolume)"
     }
 
     func seek(to seconds: Double) throws {
+        if let stream { stream.seek(to: seconds); return }
         guard let file = audioFile else { return }
         let wasPlaying = isPlaying
         pause()
@@ -135,8 +161,10 @@ final class BMusicAudioEngine {
     }
 
     func stop() {
+        stream?.stop()
+        stream = nil
         scheduleID = UUID()
-        isPlaying = false
+        fileIsPlaying = false
         playerNode.stop()
         audioEngine.stop()
         audioEngine.reset()
@@ -147,6 +175,17 @@ final class BMusicAudioEngine {
     }
 
     func rebuild(recreateEngine: Bool = false, resume: Bool) throws {
+        if let stream {
+            if recreateEngine {
+                audioEngine.stop()
+                audioEngine = AVAudioEngine()
+                playerNode = AVAudioPlayerNode()
+                equalizer = AVAudioUnitEQ(numberOfBands: 10)
+                attachNodes()
+            }
+            stream.rebuild(resume: resume)
+            return
+        }
         let savedPosition = position
         pause()
         audioEngine.stop()
@@ -230,7 +269,7 @@ final class BMusicAudioEngine {
                         self.onFailure?(error)
                     }
                 } else {
-                    self.isPlaying = false
+                    self.fileIsPlaying = false
                     self.lastKnownPosition = self.duration
                     self.audioEngine.pause()
                     self.onEnded?()
@@ -238,7 +277,7 @@ final class BMusicAudioEngine {
             }
         }
         if !audioEngine.isRunning { try audioEngine.start() }
-        isPlaying = true
+        fileIsPlaying = true
         playerNode.play()
     }
 }

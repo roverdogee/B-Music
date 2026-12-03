@@ -3853,7 +3853,8 @@ final class BMusicViewModel: ObservableObject {
                 artworkURL: resolved.video.coverURL?.absoluteString,
                 cookie: cookieStore.read(),
                 cacheID: resolved.video.id,
-                startPosition: startPosition
+                startPosition: startPosition,
+                duration: BMusicPlaybackDownloadPolicy.seconds(from: resolved.video.duration)
             )
             guard isCurrentPlaybackRequest(requestID) else {
                 return
@@ -4178,7 +4179,8 @@ final class BMusicViewModel: ObservableObject {
         _ = try await BMusicAudioCache.shared.audioURL(
             for: resolved.video.id,
             sourceURL: audioURL,
-            cookie: cookieStore.read()
+            cookie: cookieStore.read(),
+            duration: BMusicPlaybackDownloadPolicy.seconds(from: resolved.video.duration)
         )
     }
 

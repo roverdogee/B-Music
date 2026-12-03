@@ -141,6 +141,13 @@ final class NativeAudioPlayer {
     private var recoveryTask: Task<Void, Never>?
     private var temporaryAudioURL: URL?
     private var currentAudioURL: URL?
+    private var streamURL: URL?
+    private var streamResource: BMusicProgressiveResource?
+    private var streamCacheID: String?
+    private var streamCacheTask: Task<Void, Never>?
+    private var streamHasPlayed = false
+    private var streamNeedsCompleteFile = false
+    private var streamFallbackTask: Task<Void, Never>?
     private var playbackRequestID = UUID()
     private var volumeBalancingEnabled = true
     private var equalizerPreset: BMusicEqualizerPreset = .off
@@ -174,7 +181,26 @@ final class NativeAudioPlayer {
             self.sendState("ended")
         }
         core.onFailure = { [weak self] error in
-            self?.sendState("failed", message: error.localizedDescription)
+            guard let self else { return }
+            if self.core.isStreaming, error is BMusicStreamNeedsCompleteFile {
+                self.streamNeedsCompleteFile = true
+                self.core.pause()
+                self.sendState("loading", message: "该音频需完整缓存，正在下载...")
+                self.startStreamFallbackIfReady()
+            } else {
+                self.sendState("failed", message: error.localizedDescription)
+            }
+        }
+        core.onBufferingChanged = { [weak self] buffering in
+            guard let self, self.wantsPlayback, !self.isInterrupted else { return }
+            if !buffering {
+                self.streamHasPlayed = true
+                self.startProgressTimer()
+                self.sendProgress()
+            }
+            let state = buffering ? (self.streamHasPlayed ? "buffering" : "loading") : "playing"
+            self.sendState(state, message: buffering ? "正在缓冲音频..." : "")
+            self.updateNowPlaying()
         }
         configureSessionObservers()
         configureRemoteCommands()
@@ -202,19 +228,60 @@ final class NativeAudioPlayer {
     }
 
     func playCached(cacheID: String, title: String?, artist: String?, artworkURL: String?, startPosition: Double = 0, legacyCacheID: String? = nil) async throws -> Bool {
-        let requestID = beginPlayback(title: title, artist: artist, artworkURL: artworkURL)
+        let requestID = beginPlayback(title: title, artist: artist, artworkURL: artworkURL, preservingStreamID: cacheID)
         let localURL = await BMusicAudioCache.shared.cachedURL(for: cacheID, legacyID: legacyCacheID)
         try checkRequest(requestID)
         guard let localURL else { return false }
+        clearStream()
         sendState("loading", message: "正在读取缓存...")
         try await prepareAudio(at: localURL, startPosition: startPosition, requestID: requestID)
         return true
     }
 
-    func play(url: String, title: String?, artist: String?, artworkURL: String?, cookie: String = "", cacheID: String? = nil, startPosition: Double = 0) async throws -> Any {
+    func play(url: String, title: String?, artist: String?, artworkURL: String?, cookie: String = "", cacheID: String? = nil, startPosition: Double = 0, duration: Double = 0) async throws -> Any {
         guard let audioURL = URL(string: url) else { throw NativeAudioError.invalidURL }
-        let requestID = beginPlayback(title: title, artist: artist, artworkURL: artworkURL)
+        let requestID = beginPlayback(title: title, artist: artist, artworkURL: artworkURL, preservingStreamID: cacheID)
         sendState("loading", message: "正在准备音频...")
+        if BMusicPlaybackDownloadPolicy.shouldStream(duration: duration), let cacheID,
+           let resource = try await BMusicAudioCache.shared.progressiveResource(for: cacheID, sourceURL: audioURL, cookie: cookie) {
+            guard isCurrentPlaybackRequest(requestID) else {
+                await BMusicAudioCache.shared.discardProgressiveResource(resource, for: cacheID)
+                throw CancellationError()
+            }
+            streamResource = resource
+            streamCacheID = cacheID
+            if !isInterrupted || playbackInterruptionGeneration == interruptionGeneration { try activateSession() }
+            if needsEngineRecreation { try core.rebuild(recreateEngine: true, resume: false) }
+            let url = BMusicStreamURLProtocol.register(resource)
+            streamURL = url
+            core.loadStream(url: url, duration: duration, startPosition: startPosition)
+            core.setEqualizer(gains: equalizerPreset.bandGains, animated: false)
+            needsGraphRecovery = false
+            needsEngineRecreation = false
+            if wantsPlayback && !isInterrupted { try core.play() }
+            startProgressTimer()
+            sendProgress()
+            updateNowPlaying()
+            streamCacheTask = Task { [weak self] in
+                do {
+                    let local = try await BMusicAudioCache.shared.audioURL(for: cacheID, sourceURL: audioURL, cookie: cookie)
+                    guard let self, self.isCurrentPlaybackRequest(requestID), !Task.isCancelled else { return }
+                    self.currentAudioURL = local
+                    if self.streamNeedsCompleteFile {
+                        self.startStreamFallbackIfReady()
+                        return
+                    }
+                    let volume = await self.playbackVolume(for: local, requestID: requestID)
+                    guard self.isCurrentPlaybackRequest(requestID), !Task.isCancelled else { return }
+                    self.core.setVolume(volume)
+                } catch {
+                    guard let self, self.isCurrentPlaybackRequest(requestID), !Task.isCancelled,
+                          self.streamNeedsCompleteFile else { return }
+                    self.sendState("failed", message: error.localizedDescription)
+                }
+            }
+            return ["success": true, "streaming": true]
+        }
         let localURL: URL
         do {
             if let cacheID {
@@ -266,7 +333,7 @@ final class NativeAudioPlayer {
             try startCorePlayback()
             startProgressTimer()
             updateNowPlaying()
-            sendState("playing")
+            sendState(core.isStreaming && !core.isPlaying ? "loading" : "playing")
             return ["success": true]
         } catch {
             sendState("failed", message: error.localizedDescription)
@@ -282,6 +349,7 @@ final class NativeAudioPlayer {
         wantsPlayback = false
         resumeAfterInterruption = false
         core.stop()
+        clearStream()
         stopProgressTimer()
         currentAudioURL = nil
         currentArtwork = nil
@@ -304,12 +372,13 @@ final class NativeAudioPlayer {
         }
     }
 
-    private func beginPlayback(title: String?, artist: String?, artworkURL: String?) -> UUID {
+    private func beginPlayback(title: String?, artist: String?, artworkURL: String?, preservingStreamID: String? = nil) -> UUID {
         playbackRequestID = UUID()
         artworkTask?.cancel()
         volumeTask?.cancel()
         recoveryTask?.cancel()
         core.stop()
+        clearStream(preservingID: preservingStreamID)
         stopProgressTimer()
         removeTemporaryAudio()
         currentAudioURL = nil
@@ -347,6 +416,40 @@ final class NativeAudioPlayer {
         }
         sendProgress()
         updateNowPlaying()
+    }
+
+    private func clearStream(preservingID: String? = nil) {
+        streamFallbackTask?.cancel()
+        streamFallbackTask = nil
+        streamNeedsCompleteFile = false
+        streamHasPlayed = false
+        streamCacheTask?.cancel()
+        streamCacheTask = nil
+        if let streamURL { BMusicStreamURLProtocol.unregister(streamURL) }
+        self.streamURL = nil
+        if let preservingID, preservingID == streamCacheID { return }
+        if let streamResource, let streamCacheID {
+            Task { await BMusicAudioCache.shared.discardProgressiveResource(streamResource, for: streamCacheID) }
+        }
+        streamResource = nil
+        streamCacheID = nil
+    }
+
+    private func startStreamFallbackIfReady() {
+        guard streamNeedsCompleteFile, let localURL = currentAudioURL else { return }
+        let position = core.position
+        let requestID = playbackRequestID
+        core.stop()
+        clearStream()
+        streamFallbackTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.prepareAudio(at: localURL, startPosition: position, requestID: requestID)
+            } catch {
+                guard self.isCurrentPlaybackRequest(requestID), !Task.isCancelled else { return }
+                self.sendState("failed", message: error.localizedDescription)
+            }
+        }
     }
 
     private func activateSession() throws {
@@ -600,6 +703,9 @@ final class NativeAudioPlayer {
 
     private nonisolated static func shouldRemoveTemporaryFile(_ file: URL) -> Bool {
         let name = file.lastPathComponent
+        if name.hasPrefix("bmusic-stream-") {
+            return !BMusicProgressiveResource.isActiveTemporaryFile(file)
+        }
         if name.hasPrefix(managedTemporaryAudioPrefix) {
             return true
         }
@@ -689,7 +795,7 @@ final class NativeAudioPlayer {
         ) { [weak self] notification in
             let engine = notification.object as? AVAudioEngine
             Task { @MainActor [weak self] in
-                guard let self, engine === self.core.audioEngine, !self.isRebuilding else { return }
+                guard let self, self.core.ownsEngine(engine), !self.isRebuilding else { return }
                 self.scheduleEngineRecovery(recreateEngine: true)
             }
         })
@@ -761,7 +867,7 @@ final class NativeAudioPlayer {
                 if self.core.isPlaying { self.startProgressTimer() }
                 self.sendProgress()
                 self.updateNowPlaying()
-                self.sendState(self.core.isPlaying ? "playing" : "paused")
+                self.sendState(self.core.isPlaying ? "playing" : (self.core.isStreaming && self.wantsPlayback ? "loading" : "paused"))
             } catch {
                 self.sendState("failed", message: error.localizedDescription)
             }
@@ -820,6 +926,12 @@ final class NativeAudioPlayer {
         artworkTask?.cancel()
         volumeTask?.cancel()
         recoveryTask?.cancel()
+        streamCacheTask?.cancel()
+        streamFallbackTask?.cancel()
+        if let streamURL { BMusicStreamURLProtocol.unregister(streamURL) }
+        if let streamResource, let streamCacheID {
+            Task { await BMusicAudioCache.shared.discardProgressiveResource(streamResource, for: streamCacheID) }
+        }
         progressTimer?.invalidate()
         for observer in sessionObservers { NotificationCenter.default.removeObserver(observer) }
         for (command, token) in remoteTargets { command.removeTarget(token) }
@@ -843,6 +955,39 @@ actor BMusicAudioCache {
     private var activePlaybackDownloadTask: URLSessionDownloadTask?
     private var activePlaybackDownloadToken: UUID?
     private var pendingDownloads: [String: Task<URL, Error>] = [:]
+    private var pendingDownloadTokens: [String: UUID] = [:]
+    private var progressiveResources: [String: BMusicProgressiveResource] = [:]
+    private var activeProgressiveResources: [String: BMusicProgressiveResource] = [:]
+
+    func progressiveResource(for id: String, sourceURL: URL, cookie: String) async throws -> BMusicProgressiveResource? {
+        guard cachedURL(for: id) == nil else { return nil }
+        if let resource = progressiveResources[id], resource.mediaPath == sourceURL.path {
+            activeProgressiveResources[id] = resource
+            await resource.updateRequest(url: sourceURL, headers: NativeAudioPlayer.playbackHeaders(cookie: cookie))
+            return resource
+        }
+        if let obsolete = progressiveResources[id] {
+            await discardProgressiveResource(obsolete, for: id)
+        }
+        guard pendingDownloads[id] == nil else { return nil }
+        cancelActivePlaybackDownload()
+        let resource = try BMusicProgressiveResource(url: sourceURL,
+            headers: NativeAudioPlayer.playbackHeaders(cookie: cookie))
+        progressiveResources[id] = resource
+        activeProgressiveResources[id] = resource
+        return resource
+    }
+
+    func discardProgressiveResource(_ resource: BMusicProgressiveResource, for id: String) async {
+        if activeProgressiveResources[id] === resource { activeProgressiveResources[id] = nil }
+        if progressiveResources[id] === resource {
+            progressiveResources[id] = nil
+            pendingDownloads[id]?.cancel()
+            pendingDownloads[id] = nil
+            pendingDownloadTokens[id] = nil
+        }
+        await resource.cancel()
+    }
 
     private init() {
         let manager = FileManager.default
@@ -858,7 +1003,8 @@ actor BMusicAudioCache {
         for id: String,
         sourceURL: URL,
         cookie: String,
-        cancelingActivePlaybackDownload: Bool = false
+        cancelingActivePlaybackDownload: Bool = false,
+        duration: Double = 0
     ) async throws -> URL {
         if let cachedURL = cachedURL(for: id) {
             return cachedURL
@@ -873,13 +1019,22 @@ actor BMusicAudioCache {
             cancelActivePlaybackDownload()
         }
 
+        if progressiveResources[id] == nil, BMusicPlaybackDownloadPolicy.shouldStream(duration: duration) {
+            progressiveResources[id] = try BMusicProgressiveResource(url: sourceURL,
+                headers: NativeAudioPlayer.playbackHeaders(cookie: cookie))
+        }
+        let resource = progressiveResources[id]
+        let token = UUID()
         let pending = Task {
-            let temporaryURL = try await self.downloadAudio(
-                from: sourceURL,
-                cookie: cookie,
-                tracksPlaybackDownload: cancelingActivePlaybackDownload
-            )
+            let temporaryURL: URL
+            if let resource { temporaryURL = try await resource.completeFile() }
+            else {
+                temporaryURL = try await self.downloadAudio(
+                    from: sourceURL, cookie: cookie,
+                    tracksPlaybackDownload: cancelingActivePlaybackDownload)
+            }
             do {
+                try Task.checkCancellation()
                 return try self.storeDownloadedAudio(at: temporaryURL, for: id)
             } catch {
                 try? self.fileManager.removeItem(at: temporaryURL)
@@ -887,8 +1042,20 @@ actor BMusicAudioCache {
             }
         }
         pendingDownloads[id] = pending
-        defer { pendingDownloads[id] = nil }
-        return try await pending.value
+        pendingDownloadTokens[id] = token
+        var succeeded = false
+        defer {
+            if pendingDownloadTokens[id] == token {
+                pendingDownloads[id] = nil
+                pendingDownloadTokens[id] = nil
+                if (succeeded || activeProgressiveResources[id] !== resource), progressiveResources[id] === resource {
+                    progressiveResources[id] = nil
+                }
+            }
+        }
+        let result = try await pending.value
+        succeeded = true
+        return result
     }
 
     func cachedURL(for id: String, legacyID: String? = nil) -> URL? {

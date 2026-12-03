@@ -5,6 +5,7 @@ DerivedData/
 *.xcworkspace/xcuserdata/
 *.xcodeproj/xcuserdata/
 *.xcodeproj/project.xcworkspace/xcuserdata/
+**/.swiftpm/xcode/xcuserdata/
 *.ipa
 *.dSYM
 *.dSYM.zip

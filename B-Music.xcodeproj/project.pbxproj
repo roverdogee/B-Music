@@ -16,6 +16,10 @@
 		2D1A00232C00100100A00001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2D1A00222C00100100A00001 /* Assets.xcassets */; };
 		2D1A00242C00100100A00001 /* BMusicAudioEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A00252C00100100A00001 /* BMusicAudioEngine.swift */; };
 		2D1A00262C00100100A00001 /* BMusicCarPlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A00272C00100100A00001 /* BMusicCarPlay.swift */; };
+		2D1A00302C00100100A00001 /* BMusicProgressiveAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A00312C00100100A00001; };
+		2D1A00322C00100100A00001 /* BMusicStreamPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D1A00332C00100100A00001; };
+		2D1A00342C00100100A00001 /* AudioStreaming in Frameworks */ = {isa = PBXBuildFile; productRef = 2D1A00352C00100100A00001; };
+		2D1A00372C00100100A00001 = {isa = PBXBuildFile; fileRef = 2D1A00382C00100100A00001; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -31,6 +35,9 @@
 		2D1A00252C00100100A00001 /* BMusicAudioEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BMusicAudioEngine.swift; sourceTree = "<group>"; };
 		2D1A00272C00100100A00001 /* BMusicCarPlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BMusicCarPlay.swift; sourceTree = "<group>"; };
 		2D1A00282C00100100A00001 /* BMusic.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BMusic.entitlements; sourceTree = "<group>"; };
+		2D1A00312C00100100A00001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BMusicProgressiveAudio.swift; sourceTree = "<group>"; };
+		2D1A00332C00100100A00001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BMusicStreamPlayer.swift; sourceTree = "<group>"; };
+		2D1A00382C00100100A00001 = {isa = PBXFileReference; lastKnownFileType = text; path = ThirdPartyNotices.txt; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -38,6 +45,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2D1A00342C00100100A00001 /* AudioStreaming in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -71,6 +79,9 @@
 				2D1A00212C00100100A00001 /* NativeAudioPlayer.swift */,
 				2D1A00252C00100100A00001 /* BMusicAudioEngine.swift */,
 				2D1A00272C00100100A00001 /* BMusicCarPlay.swift */,
+				2D1A00312C00100100A00001,
+				2D1A00332C00100100A00001,
+				2D1A00382C00100100A00001,
 				2D1A00282C00100100A00001 /* BMusic.entitlements */,
 				2D1A000A2C00100100A00001 /* Info.plist */,
 				2D1A00222C00100100A00001 /* Assets.xcassets */,
@@ -94,6 +105,7 @@
 			dependencies = (
 			);
 			name = BMusic;
+			packageProductDependencies = (2D1A00352C00100100A00001,);
 			productName = BMusic;
 			productReference = 2D1A00032C00100100A00001 /* BMusic.app */;
 			productType = "com.apple.product-type.application";
@@ -124,6 +136,7 @@
 			mainGroup = 2D1A00042C00100100A00001;
 			productRefGroup = 2D1A00022C00100100A00001 /* Products */;
 			projectDirPath = "";
+			packageReferences = (2D1A00362C00100100A00001,);
 			projectRoot = "";
 			targets = (
 				2D1A000C2C00100100A00001 /* BMusic */,
@@ -137,6 +150,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				2D1A00232C00100100A00001 /* Assets.xcassets in Resources */,
+				2D1A00372C00100100A00001,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -155,6 +169,8 @@
 				2D1A00202C00100100A00001 /* NativeAudioPlayer.swift in Sources */,
 				2D1A00242C00100100A00001 /* BMusicAudioEngine.swift in Sources */,
 				2D1A00262C00100100A00001 /* BMusicCarPlay.swift in Sources */,
+				2D1A00302C00100100A00001,
+				2D1A00322C00100100A00001,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -289,7 +305,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_ENTITLEMENTS = BMusic/BMusic.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = 677H6JJLFN;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -300,7 +316,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bmusic.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -317,7 +333,7 @@
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CODE_SIGN_ENTITLEMENTS = BMusic/BMusic.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = 677H6JJLFN;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -328,7 +344,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.bmusic.ios;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -359,6 +375,15 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+		2D1A00362C00100100A00001 = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Vendor/AudioStreaming;
+		};
+		2D1A00352C00100100A00001 = {
+			isa = XCSwiftPackageProductDependency;
+			package = 2D1A00362C00100100A00001;
+			productName = AudioStreaming;
+		};
 	};
 	rootObject = 2D1A00002C00100100A00001 /* Project object */;
 }
