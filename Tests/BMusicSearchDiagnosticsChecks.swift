@@ -176,6 +176,32 @@ final class SearchCheckProtocol: URLProtocol {
         let query = URLComponents(url: userRequest.url!, resolvingAgainstBaseURL: false)!.queryItems!
         precondition(query.contains { $0.name == "search_type" && $0.value == "bili_user" })
         precondition(query.contains { $0.name == "order" && $0.value == "0" })
+        SearchCheckProtocol.reset(.success)
+        let spaceClient = BiliApiClient(cookieStore: CookieStore(), session: session, diagnostics: apiDiagnostics)
+        _ = try await spaceClient.spaceVideos(mid: 123)
+        let spaceRequest = SearchCheckProtocol.captured().last!
+        precondition(spaceRequest.url!.path == "/x/space/wbi/arc/search")
+        precondition(spaceRequest.value(forHTTPHeaderField: "Cookie")?.contains("buvid4=device-secret") == true)
+        SearchCheckProtocol.reset(.blocked)
+        do {
+            _ = try await spaceClient.spaceVideos(mid: 123)
+            preconditionFailure("UP submissions must classify HTTP 412")
+        } catch {
+            guard case BiliApiError.requestBlocked = error else { throw error }
+        }
+        SearchCheckProtocol.reset(.success, onNav: {
+            session.configuration.httpCookieStorage?.setCookie(cookie("buvid4", "refreshed-device-secret"))
+        })
+        let refreshingSpace = BiliApiClient(cookieStore: store, session: session, diagnostics: apiDiagnostics)
+        _ = try await refreshingSpace.spaceVideos(mid: 123)
+        precondition(SearchCheckProtocol.captured().last!.value(forHTTPHeaderField: "Cookie")?.contains("buvid4=refreshed-device-secret") == true)
+        SearchCheckProtocol.reset(.success, onNav: { try? store.write("SESSDATA=space-changed-account-secret") })
+        let switchingSpace = BiliApiClient(cookieStore: store, session: session, diagnostics: apiDiagnostics)
+        do {
+            _ = try await switchingSpace.spaceVideos(mid: 123)
+            preconditionFailure("Account changes must cancel the previous UP request")
+        } catch is CancellationError {}
+        precondition(SearchCheckProtocol.captured().count == 1)
         let emptyUsers = try BiliUserSearchPage(response: ["data": ["numResults": 0]], page: 1, pageSize: 20)
         precondition(emptyUsers.users.isEmpty && !emptyUsers.hasMore)
         do {

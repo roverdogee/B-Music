@@ -88,6 +88,8 @@ enum BiliApiError: LocalizedError {
     case unsupportedQuery(String)
     case invalidResponse(String)
     case requestBlocked
+    case httpStatus(Int)
+    case apiFailure(Int, String)
 
     var errorDescription: String? {
         switch self {
@@ -99,6 +101,10 @@ enum BiliApiError: LocalizedError {
             return message
         case .requestBlocked:
             return "B 站暂时拦截了请求（412），请稍后再试。"
+        case .httpStatus(let status):
+            return "B 站请求失败（HTTP \(status)）。"
+        case .apiFailure(let code, let message):
+            return "B 站请求失败（\(code)）：\(message)"
         }
     }
 }
@@ -255,7 +261,8 @@ final class BiliApiClient {
         }
         logResponse(query: query, statusCode: httpResponse.statusCode, data: data)
         guard (200..<300).contains(httpResponse.statusCode) else {
-            throw BiliApiError.invalidResponse("Bilibili API returned HTTP \(httpResponse.statusCode)")
+            if httpResponse.statusCode == 412 { throw BiliApiError.requestBlocked }
+            throw BiliApiError.httpStatus(httpResponse.statusCode)
         }
 
         if let httpResponse = response as? HTTPURLResponse,
@@ -270,6 +277,12 @@ final class BiliApiClient {
             object = try JSONSerialization.jsonObject(with: data)
         } catch {
             throw BiliApiError.invalidResponse("Bilibili API returned a non-JSON response")
+        }
+
+        if query != "search", let root = object as? [String: Any],
+           let code = root["code"] as? NSNumber, code.intValue != 0 {
+            if code.intValue == -412 { throw BiliApiError.requestBlocked }
+            throw BiliApiError.apiFailure(code.intValue, root["message"] as? String ?? "资源暂不可用")
         }
 
         if query == "search",
@@ -449,9 +462,12 @@ final class BiliApiClient {
             "web_location": 1550101
         ]
 
-        let cookie = cookieStore.read()
+        let accountSnapshot = cookieStore.read()
+        let cookie = searchCookie()
         var components = URLComponents(url: baseURL.appendingPathComponent("/x/space/wbi/arc/search"), resolvingAgainstBaseURL: false)
         components?.percentEncodedQuery = try await signedWbiQuery(params: params, cookie: cookie)
+        try Task.checkCancellation()
+        guard accountSnapshot == cookieStore.read() else { throw CancellationError() }
 
         guard let url = components?.url else {
             throw BiliApiError.invalidRequest
@@ -463,8 +479,9 @@ final class BiliApiClient {
         request.httpMethod = "GET"
         request.setValue("https://space.bilibili.com/\(mid)/video", forHTTPHeaderField: "Referer")
         request.setValue(desktopUserAgent, forHTTPHeaderField: "User-Agent")
-        if !cookie.isEmpty {
-            request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        let currentCookie = searchCookie()
+        if !currentCookie.isEmpty {
+            request.setValue(currentCookie, forHTTPHeaderField: "Cookie")
         }
 
         let (data, response) = try await session.data(for: request)
@@ -473,7 +490,8 @@ final class BiliApiClient {
         }
 
         guard (200..<300).contains(httpResponse.statusCode) else {
-            throw BiliApiError.invalidResponse("Bilibili API returned HTTP \(httpResponse.statusCode)")
+            if httpResponse.statusCode == 412 { throw BiliApiError.requestBlocked }
+            throw BiliApiError.httpStatus(httpResponse.statusCode)
         }
 
         return try decodeVideoListResponse(data)
@@ -590,7 +608,7 @@ final class BiliApiClient {
         guard code.intValue == 0 else {
             if code.intValue == -412 { throw BiliApiError.requestBlocked }
             let message = root["message"] as? String ?? "请稍后重试"
-            throw BiliApiError.invalidResponse("B 站请求失败（\(code.intValue)）：\(message)")
+            throw BiliApiError.apiFailure(code.intValue, message)
         }
         return object
     }

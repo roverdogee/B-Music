@@ -10,8 +10,10 @@ import Foundation
         var states: [String] = []
         var position: Double = 0
         var nativePlaying = false
+        var retryLimit: Int?
         let native = NativeAudioPlayer { event, payload in
             if event == "native-audio-state", let state = payload["state"] as? String { states.append(state) }
+            if event == "native-audio-state", payload["state"] as? String == "failed" { retryLimit = payload["retryLimit"] as? Int }
             if event == "native-audio-progress" {
                 position = payload["position"] as? Double ?? 0
                 nativePlaying = payload["isPlaying"] as? Bool ?? false
@@ -85,6 +87,18 @@ import Foundation
             try await Task.sleep(nanoseconds: 400_000_000)
             precondition(states.last == "playing")
             _ = native.stop()
+            for (status, expectedLimit) in [(403, 1), (412, 0), (503, 3)] {
+                retryLimit = nil
+                _ = try await native.play(url: base.appendingPathComponent("status-\(status).m4a").absoluteString,
+                    title: "Failure check", artist: "Test", artworkURL: nil, cacheID: "\(id)-status-\(status)", duration: 400)
+                try await waitUntil { retryLimit != nil }
+                precondition(retryLimit == expectedLimit, "HTTP status lost across the streaming transport")
+                let (first, _) = try await URLSession.shared.data(from: base.appendingPathComponent("stats"))
+                try await Task.sleep(nanoseconds: 1_500_000_000)
+                let (second, _) = try await URLSession.shared.data(from: base.appendingPathComponent("stats"))
+                precondition(first == second, "library-level retry bypassed the app recovery policy")
+                _ = native.stop()
+            }
             await BMusicAudioCache.shared.clear(keeping: originalIDs)
             print("PASS: iOS streaming, progress after seeks, EQ, output recovery, interruptions, zero-download replay, fragmented MP4 and stale requests")
         } catch {

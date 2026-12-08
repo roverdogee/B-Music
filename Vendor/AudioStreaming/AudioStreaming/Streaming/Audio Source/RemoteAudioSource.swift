@@ -223,12 +223,20 @@ public class RemoteAudioSource: AudioStreamSource {
     private func initialRequest(completion: @escaping () -> Void) {
         let urlRequest = fetchUrlForPartialContent(with: url)
         let task: NetworkDataStream = networkingClient.stream(request: urlRequest)
+        var finished = false
         task.responseStream { [weak self] event in
+            guard !finished else { return }
             switch event {
             case let .response(urlResponse):
+                finished = true
                 self?.parseResponseHeader(response: urlResponse)
                 task.cancel()
+                self?.networkingClient.remove(task: task)
                 completion()
+            case let .stream(.failure(error)):
+                finished = true
+                self?.networkingClient.remove(task: task)
+                if let self { self.delegate?.errorOccurred(source: self, error: error) }
             default:
                 break
             }
@@ -304,7 +312,12 @@ public class RemoteAudioSource: AudioStreamSource {
         }
     }
 
-    private func handleFailedStreamEvent(error _: Error) {
+    private func handleFailedStreamEvent(error: Error) {
+        if !networkingClient.automaticallyRetriesNetworkFailures {
+            close()
+            delegate?.errorOccurred(source: self, error: error)
+            return
+        }
         if !netStatusService.isConnected {
             waitingForNetwork = true
             return

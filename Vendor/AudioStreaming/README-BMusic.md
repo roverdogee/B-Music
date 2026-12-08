@@ -14,5 +14,10 @@ The MP4 optimization probe can recognize an mdat box from its header without
 waiting for its entire payload. This lets it fetch a trailing moov box early.
 The upstream decoder and rendering algorithms are unchanged.
 
+B-Music also disables the library's independent network retry loop via the
+optional `automaticallyRetriesNetworkFailures` initializer argument. Initial
+metadata-probe failures are forwarded to the player delegate, so the app's single
+bounded recovery policy handles both startup and in-stream failures.
+
 The package manifest omits upstream example/test resources. B-Music integration
 checks live in the root Tests directory.

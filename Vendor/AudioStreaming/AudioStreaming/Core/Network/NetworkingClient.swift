@@ -46,6 +46,7 @@ extension URLSessionConfiguration {
 
 final class NetworkingClient {
     let session: URLSession
+    let automaticallyRetriesNetworkFailures: Bool
     weak var delegate: NetworkSessionDelegate?
     let networkQueue: DispatchQueue
 
@@ -53,12 +54,14 @@ final class NetworkingClient {
     var tasks = BiMap<URLSessionTask, NetworkDataStream>()
 
     init(configuration: URLSessionConfiguration = .networkingConfiguration,
+         automaticallyRetriesNetworkFailures: Bool = true,
          delegate: NetworkSessionDelegate = NetworkSessionDelegate(),
          networkQueue: DispatchQueue = DispatchQueue(label: "audio.streaming.session.network.queue"))
     {
         let delegateQueue = operationQueue(underlyingQueue: networkQueue)
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: delegateQueue)
         self.session = session
+        self.automaticallyRetriesNetworkFailures = automaticallyRetriesNetworkFailures
         self.delegate = delegate
         self.networkQueue = networkQueue
         delegate.taskProvider = self

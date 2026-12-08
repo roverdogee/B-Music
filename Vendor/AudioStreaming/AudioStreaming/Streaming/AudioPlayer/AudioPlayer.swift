@@ -143,6 +143,7 @@ open class AudioPlayer {
 
     public init(configuration: AudioPlayerConfiguration = .default,
                 networkConfiguration: URLSessionConfiguration? = nil,
+                automaticallyRetriesNetworkFailures: Bool = true,
                 streamBytesConsumed: ((String, Int) -> Void)? = nil) {
         self.streamBytesConsumed = streamBytesConsumed
         self.configuration = configuration.normalizeValues()
@@ -156,7 +157,8 @@ open class AudioPlayer {
         sourceQueue = DispatchQueue(label: "source.queue", qos: .default)
 
         entryProvider = AudioEntryProvider(
-            networkingClient: NetworkingClient(configuration: networkConfiguration ?? .networkingConfiguration),
+            networkingClient: NetworkingClient(configuration: networkConfiguration ?? .networkingConfiguration,
+                automaticallyRetriesNetworkFailures: automaticallyRetriesNetworkFailures),
             underlyingQueue: sourceQueue,
             outputAudioFormat: outputAudioFormat
         )

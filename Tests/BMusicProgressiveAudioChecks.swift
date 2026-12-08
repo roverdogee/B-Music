@@ -47,7 +47,7 @@ import Foundation
         precondition(retryStats["/flaky.m4a:0"] == 1 && retryStats["/flaky.m4a:262144"] == 2)
         print("PASS: 6-minute policy, duration parsing, shared blocks, random access, no-Range fallback and retry retaining downloaded data")
 
-        for path in ["audio.m4a", "tail.m4a"] {
+        for (path, initialSeek) in [("audio.m4a", 0.0), ("tail.m4a", 0.0), ("audio.m4a", 120.0)] {
             let source = try BMusicProgressiveResource(url: base.appendingPathComponent(path), headers: [:])
             let url = BMusicStreamURLProtocol.register(source)
             var probe = URLRequest(url: url)
@@ -65,12 +65,14 @@ import Foundation
             engine.setVolume(0)
             let deadline = Date().addingTimeInterval(25)
             try engine.play()
-            while !engine.isPlaying && error == nil && Date() < deadline {
+            if initialSeek > 0 { try engine.seek(to: initialSeek) }
+            while (!engine.isPlaying || engine.position < initialSeek + 0.1) && error == nil && Date() < deadline {
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
             if let error { throw error }
             if !engine.isPlaying { print(engine.outputDiagnostics) }
             precondition(engine.isPlaying, "stream never started: \(path)")
+            precondition(engine.position >= initialSeek + 0.1, "initial buffering lost a seek")
             let fullyDownloaded = await source.isComplete
             precondition(!fullyDownloaded, "must start before the full audio is downloaded")
             try await Task.sleep(nanoseconds: 200_000_000)

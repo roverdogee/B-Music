@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import WebKit
+import Network
 
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -364,9 +365,9 @@ private struct SearchScreen: View {
                     }
                 }
             } header: {
-                Text(viewModel.results.isEmpty ? "每周 Bilibili 音乐榜" : "结果")
+                Text(viewModel.hasSearchContext ? "结果" : "每周 Bilibili 音乐榜")
             } footer: {
-                if viewModel.results.isEmpty, !viewModel.weeklyChartPeriodText.isEmpty {
+                if !viewModel.hasSearchContext, !viewModel.weeklyChartPeriodText.isEmpty {
                     Text(viewModel.weeklyChartPeriodText)
                 }
             }
@@ -505,6 +506,8 @@ private struct LibraryScreen: View {
     let section: LibrarySection
     @State private var showNewPlaylist = false
     @State private var newPlaylistName = ""
+    @State private var renamedPlaylistName = ""
+    @State private var playlistToRename: BMusicPlaylist?
 
     var body: some View {
         List {
@@ -515,7 +518,11 @@ private struct LibraryScreen: View {
                 viewModel: viewModel,
                 selectedSection: section,
                 showNewPlaylist: $showNewPlaylist,
-                newPlaylistName: $newPlaylistName
+                newPlaylistName: $newPlaylistName,
+                renamePlaylist: { playlist in
+                    renamedPlaylistName = playlist.name
+                    playlistToRename = playlist
+                }
             )
         }
         .listStyle(.insetGrouped)
@@ -529,6 +536,20 @@ private struct LibraryScreen: View {
             }
         } message: {
             Text("给这个列表起个名字。")
+        }
+        .alert("重命名播放列表", isPresented: Binding(
+            get: { playlistToRename != nil },
+            set: { if !$0 { playlistToRename = nil } }
+        )) {
+            TextField("名称", text: $renamedPlaylistName)
+            Button("取消", role: .cancel) { playlistToRename = nil }
+            Button("保存") {
+                if let playlist = playlistToRename {
+                    viewModel.renamePlaylist(playlist.id, to: renamedPlaylistName)
+                }
+                playlistToRename = nil
+            }
+            .disabled(renamedPlaylistName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
 }
@@ -703,6 +724,7 @@ private struct LibraryHomeContent: View {
     let selectedSection: LibrarySection
     @Binding var showNewPlaylist: Bool
     @Binding var newPlaylistName: String
+    let renamePlaylist: (BMusicPlaylist) -> Void
 
     var body: some View {
         switch selectedSection {
@@ -731,6 +753,11 @@ private struct LibraryHomeContent: View {
                                 Text("\(playlist.items.count) 首")
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
+                            }
+                        }
+                        .contextMenu {
+                            Button("重命名", systemImage: "pencil") {
+                                renamePlaylist(playlist)
                             }
                         }
                     }
@@ -947,8 +974,6 @@ private struct PlaylistDetailScreen: View {
     let playlistID: UUID
     @Environment(\.dismiss) private var dismiss
     @State private var detailEditMode: EditMode = .inactive
-    @State private var showRename = false
-    @State private var renamedPlaylistName = ""
 
     private var playlist: BMusicPlaylist? {
         viewModel.playlist(id: playlistID)
@@ -997,13 +1022,6 @@ private struct PlaylistDetailScreen: View {
                     detailEditMode = .inactive
                     dismiss()
                 }
-            }
-        }
-        .alert("重命名播放列表", isPresented: $showRename) {
-            TextField("名称", text: $renamedPlaylistName)
-            Button("取消", role: .cancel) {}
-            Button("保存") {
-                viewModel.renamePlaylist(playlistID, to: renamedPlaylistName)
             }
         }
         .enableInteractivePopGesture {
@@ -1077,7 +1095,7 @@ private extension View {
     }
 }
 
-private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
+struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
     let onBegin: () -> Void
 
     func makeUIViewController(context: Context) -> UIViewController {
@@ -1089,6 +1107,7 @@ private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        context.coordinator.onBegin = onBegin
         DispatchQueue.main.async {
             context.coordinator.attach(to: uiViewController.navigationController)
         }
@@ -1098,30 +1117,53 @@ private struct InteractivePopGestureEnabler: UIViewControllerRepresentable {
         Coordinator(onBegin: onBegin)
     }
 
+    static func dismantleUIViewController(_ uiViewController: UIViewController, coordinator: Coordinator) {
+        coordinator.deactivate()
+    }
+
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        private let onBegin: () -> Void
+        var onBegin: () -> Void
         private weak var navigationController: UINavigationController?
-        private weak var originalDelegate: UIGestureRecognizerDelegate?
+        private var originalDelegate: UIGestureRecognizerDelegate?
+        private var isActive = true
 
         init(onBegin: @escaping () -> Void) {
             self.onBegin = onBegin
         }
 
         func attach(to navigationController: UINavigationController?) {
-            guard let navigationController,
+            guard isActive, let navigationController,
                   self.navigationController !== navigationController
             else {
                 return
             }
-
+            detach()
             self.navigationController = navigationController
             originalDelegate = navigationController.interactivePopGestureRecognizer?.delegate
             navigationController.interactivePopGestureRecognizer?.delegate = self
             navigationController.interactivePopGestureRecognizer?.isEnabled = true
         }
 
+        func deactivate() {
+            isActive = false
+            detach()
+        }
+
+        private func detach() {
+            guard let gesture = navigationController?.interactivePopGestureRecognizer else { return }
+            if gesture.delegate === self {
+                var previous = originalDelegate
+                while let coordinator = previous as? Coordinator, !coordinator.isActive {
+                    previous = coordinator.originalDelegate
+                }
+                gesture.delegate = previous
+                originalDelegate = nil
+            }
+            navigationController = nil
+        }
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let navigationController,
+            guard isActive, let navigationController,
                   navigationController.viewControllers.count > 1
             else {
                 return false
@@ -1525,10 +1567,12 @@ private struct SettingsScreen: View {
         } message: { action in
             Text(action.message)
         }
-        .sheet(isPresented: $showListExporter) {
+        .sheet(isPresented: $showListExporter, onDismiss: {
+            BMusicListBackupFiles.remove(listExportURLs)
+            listExportURLs = []
+        }) {
             BMusicDocumentExporter(urls: listExportURLs) { result in
                 showListExporter = false
-                listExportURLs = []
                 switch result {
                 case .success(let count):
                     if count > 0 {
@@ -2418,24 +2462,79 @@ private struct PlayerTitleBlock: View {
 private struct PlayerProgressBlock: View {
     @ObservedObject var viewModel: BMusicViewModel
     @ObservedObject var progress: BMusicPlaybackProgress
+    @State private var scrub = BMusicScrubbingState()
 
     var body: some View {
         VStack(spacing: 4) {
-            Slider(value: $progress.position, in: 0...max(progress.duration, 1)) { editing in
-                if !editing {
-                    viewModel.seek(to: progress.position)
+            Slider(value: Binding(
+                get: { scrub.isEditing && !scrub.isCanceled ? scrub.position : progress.position },
+                set: {
+                    if !scrub.isEditing { scrub.begin(position: progress.position, itemID: viewModel.currentItem?.id) }
+                    scrub.update($0)
+                }
+            ), in: 0...max(progress.duration, 1)) { editing in
+                if editing && (!scrub.isEditing || scrub.isCanceled) {
+                    scrub.begin(position: progress.position, itemID: viewModel.currentItem?.id)
+                } else if !editing, let target = scrub.finish(itemID: viewModel.currentItem?.id) {
+                    progress.update(position: target)
+                    viewModel.seek(to: target)
                 }
             }
             .disabled(progress.duration <= 0)
 
             HStack {
-                Text(progress.position.durationText)
+                Text((scrub.isEditing && !scrub.isCanceled ? scrub.position : progress.position).durationText)
                 Spacer()
                 Text(progress.duration.durationText)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
         }
+        .onChange(of: viewModel.currentItem?.id) { _, _ in scrub.cancel() }
+    }
+}
+
+struct BMusicScrubbingState {
+    private(set) var isEditing = false
+    private(set) var isCanceled = false
+    private(set) var position: Double = 0
+    private var itemID: String?
+
+    mutating func begin(position: Double, itemID: String?) {
+        self.itemID = itemID
+        self.position = position
+        isEditing = true
+        isCanceled = false
+    }
+    mutating func update(_ position: Double) {
+        guard !isCanceled, position.isFinite else { return }
+        self.position = max(0, position)
+    }
+    mutating func cancel() { if isEditing { isCanceled = true } }
+    mutating func finish(itemID: String?) -> Double? {
+        defer { isEditing = false }
+        return isEditing && !isCanceled && self.itemID == itemID && itemID != nil ? position : nil
+    }
+}
+
+struct BMusicPlaybackRecoveryBudget {
+    private(set) var attempts = 0
+    private var stableStart: (time: TimeInterval, position: Double)?
+
+    func delay(limit: Int) -> Double? {
+        guard attempts < min(3, max(0, limit)) else { return nil }
+        return [10, 20, 40][attempts]
+    }
+    mutating func consumeAttempt() { attempts += 1; stableStart = nil }
+    mutating func failed() { stableStart = nil }
+    mutating func reset() { attempts = 0; stableStart = nil }
+    mutating func recordProgress(position: Double, time: TimeInterval) {
+        guard position.isFinite, time.isFinite else { return }
+        guard let start = stableStart, position >= start.position else {
+            stableStart = (time, position)
+            return
+        }
+        if time - start.time >= 15, position - start.position >= 10 { reset() }
     }
 }
 
@@ -2737,9 +2836,16 @@ final class BMusicViewModel: ObservableObject {
     private var audioCacheTask: Task<Void, Never>?
     private var playbackRecoveryTask: Task<Void, Never>?
     private var playbackRecoveryPosition: Double = 0
+    private var playbackFailureMessage: String?
+    private var playbackRecoveryBudget = BMusicPlaybackRecoveryBudget()
+    private var playbackRecoveryLimit = 3
+    private var waitingForPlaybackNetwork = false
+    private var playbackNetworkAvailable: Bool?
+    private let playbackNetworkMonitor = NWPathMonitor()
     private var nextAudioPrefetchTask: Task<Void, Never>?
     private var prefetchedAudioIDs: Set<String> = []
     private var prefetchingAudioIDs: Set<String> = []
+    private var audioPrefetchGeneration = UUID()
     private let artistVideoPageSize = 50
     private var artistVideoPages: [Int: Int] = [:]
     private var artistVideoHasMore: [Int: Bool] = [:]
@@ -2871,7 +2977,7 @@ final class BMusicViewModel: ObservableObject {
         return try await task.value
     }
 
-    init(libraryStore: BMusicLibraryStore = BMusicLibraryStore()) {
+    init(libraryStore: BMusicLibraryStore = BMusicLibraryStore(), monitorNetwork: Bool = true) {
         self.libraryStore = libraryStore
         audioPlayer = NativeAudioPlayer { [weak self] event, payload in
             Task { @MainActor in
@@ -2882,7 +2988,17 @@ final class BMusicViewModel: ObservableObject {
         restoreCachePreferences()
         restorePlaybackPreferences()
         refreshAudioCacheSize()
+        BMusicListBackupFiles.removeExpired()
+        if monitorNetwork {
+            playbackNetworkMonitor.pathUpdateHandler = { [weak self] path in
+                let available = path.status != .unsatisfied
+                Task { @MainActor [weak self] in self?.setPlaybackNetworkAvailable(available) }
+            }
+            playbackNetworkMonitor.start(queue: DispatchQueue(label: "com.bmusic.playback-network"))
+        }
     }
+
+    deinit { playbackNetworkMonitor.cancel(); playbackRecoveryTask?.cancel() }
 
     func refreshUser() async {
         let requestID = UUID()
@@ -2972,9 +3088,13 @@ final class BMusicViewModel: ObservableObject {
             return
         }
 
+        prepareSearchQueue(startingAt: item)
+        await play(item)
+    }
+
+    func prepareSearchQueue(startingAt item: BMusicVideo) {
         activeSearchQueueKeyword = normalizedSearchKeyword()
         applyQueueContext(results, currentItem: item)
-        await play(item)
     }
 
     func sortLoadedSearchResults() {
@@ -3272,20 +3392,7 @@ final class BMusicViewModel: ObservableObject {
             return []
         }
 
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("BMusicListBackups-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-
-        return try backups.map { backup in
-            let filename = "B-Music-\(backup.name.safeBackupFilename).json"
-            let url = directory.appendingPathComponent(filename)
-            try encoder.encode(backup).write(to: url, options: .atomic)
-            return url
-        }
+        return try BMusicListBackupFiles.write(backups)
     }
 
     func importListBackups(from urls: [URL]) throws -> BMusicListImportSummary {
@@ -3428,6 +3535,7 @@ final class BMusicViewModel: ObservableObject {
     }
 
     func clearRecentPlayAudioCache() {
+        resetAudioPrefetch()
         let recentIDs = Set(recentlyPlayed.prefix(100).map(\.id))
         guard !recentIDs.isEmpty else {
             audioCacheStatusText = "最近播放里没有可清理的音频缓存。"
@@ -3448,6 +3556,7 @@ final class BMusicViewModel: ObservableObject {
     }
 
     func clearAllAudioCache() {
+        resetAudioPrefetch()
         audioCacheTask?.cancel()
         let keepIDs = currentItem.map { Set([$0.id]) } ?? []
         Task { [weak self, keepIDs] in
@@ -3458,6 +3567,14 @@ final class BMusicViewModel: ObservableObject {
                 self?.audioCacheStatusText = keepIDs.isEmpty ? "全部音频缓存已清理。" : "全部音频缓存已清理，当前播放中的歌曲暂时保留。"
             }
         }
+    }
+
+    private func resetAudioPrefetch() {
+        audioPrefetchGeneration = UUID()
+        nextAudioPrefetchTask?.cancel()
+        nextAudioPrefetchTask = nil
+        prefetchedAudioIDs.removeAll()
+        prefetchingAudioIDs.removeAll()
     }
 
     func clearTemporaryPlaybackFiles() {
@@ -3782,15 +3899,21 @@ final class BMusicViewModel: ObservableObject {
             }
         } else {
             playbackRecoveryPosition = 0
+            playbackRecoveryBudget.reset()
         }
         let startPosition = playbackRecoveryPosition
         let requestID = UUID()
         playbackRequestID = requestID
         playbackRecoveryTask?.cancel()
+        playbackRecoveryTask = nil
+        waitingForPlaybackNetwork = false
         nextAudioPrefetchTask?.cancel()
         nextAudioPrefetchTask = nil
+        audioPrefetchGeneration = UUID()
+        prefetchingAudioIDs.removeAll()
         if !automaticRetry {
             errorMessage = ""
+            playbackFailureMessage = nil
         }
 
         if queueBaseline.isEmpty {
@@ -3871,11 +3994,13 @@ final class BMusicViewModel: ObservableObject {
             }
             isPlaying = false
             playbackStateText = "播放失败"
+            audioPlayer.markPlaybackFailed()
             playbackDetail = error.localizedDescription
             playbackProgress.reset(detail: error.localizedDescription)
             playbackProgress.update(position: startPosition)
             errorMessage = error.localizedDescription
-            schedulePlaybackRecovery(for: item, requestID: requestID, message: "播放失败，10 秒后自动重试...")
+            playbackFailureMessage = errorMessage
+            schedulePlaybackRecovery(for: item, requestID: requestID, limit: Self.playbackRetryLimit(for: error))
         }
     }
 
@@ -3898,12 +4023,26 @@ final class BMusicViewModel: ObservableObject {
             cancelPlaybackRecovery()
             _ = audioPlayer.pause()
         } else {
-            _ = audioPlayer.resume()
+            if currentItem != nil, playbackStateText == "播放失败" || waitingForPlaybackNetwork || playbackRecoveryTask != nil {
+                cancelPlaybackRecovery()
+                Task { await retryCurrentPlayback() }
+            } else {
+                _ = audioPlayer.resume()
+            }
         }
     }
 
     func seek(to seconds: Double) {
         _ = audioPlayer.seek(seconds: seconds)
+    }
+
+    func retryCurrentPlayback() async {
+        guard let currentItem else { return }
+        cancelPlaybackRecovery()
+        playbackRecoveryBudget.reset()
+        errorMessage = ""
+        playbackFailureMessage = nil
+        await startPlayback(currentItem, automaticRetry: true)
     }
 
     private func cancelPendingPlayback() {
@@ -3912,6 +4051,7 @@ final class BMusicViewModel: ObservableObject {
         playbackRecoveryTask?.cancel()
         nextAudioPrefetchTask?.cancel()
         playbackRecoveryTask = nil
+        waitingForPlaybackNetwork = false
         nextAudioPrefetchTask = nil
     }
 
@@ -3919,16 +4059,53 @@ final class BMusicViewModel: ObservableObject {
         playbackRequestID == requestID
     }
 
-    private func schedulePlaybackRecovery(for item: BMusicVideo, requestID: UUID, message: String) {
+    static func playbackRetryLimit(for error: Error) -> Int {
+        if let api = error as? BiliApiError {
+            if case .httpStatus(let status) = api { return status == 408 || (500...599).contains(status) ? 3 : 0 }
+            return 0
+        }
+        return NativeAudioPlayer.automaticRetryLimit(for: error)
+    }
+
+    func setPlaybackNetworkAvailable(_ available: Bool) {
+        playbackNetworkAvailable = available
+        if !available, playbackRecoveryTask != nil {
+            playbackRecoveryTask?.cancel()
+            playbackRecoveryTask = nil
+            waitingForPlaybackNetwork = true
+            playbackDetail = "网络不可用，等待网络恢复。"
+        } else if available, waitingForPlaybackNetwork, let currentItem {
+            waitingForPlaybackNetwork = false
+            schedulePlaybackRecovery(for: currentItem, requestID: playbackRequestID, limit: playbackRecoveryLimit)
+        }
+    }
+
+    private func schedulePlaybackRecovery(for item: BMusicVideo, requestID: UUID, limit: Int) {
         guard isCurrentPlaybackRequest(requestID) else {
             return
         }
 
-        playbackRecoveryTask?.cancel()
-        playbackDetail = message
+        guard limit > 0 else {
+            cancelPlaybackRecovery()
+            playbackDetail += " 自动重试已停止，可点击播放重试。"
+            return
+        }
+        guard playbackRecoveryTask == nil, !waitingForPlaybackNetwork else { return }
+        playbackRecoveryLimit = limit
+        playbackRecoveryBudget.failed()
+        guard let delay = playbackRecoveryBudget.delay(limit: limit) else {
+            playbackDetail = "已达到自动重试上限，请点击播放重试。"
+            return
+        }
+        guard playbackNetworkAvailable != false else {
+            waitingForPlaybackNetwork = true
+            playbackDetail = "网络不可用，等待网络恢复。"
+            return
+        }
+        playbackDetail = "播放中断，\(Int(delay)) 秒后自动重试（\(playbackRecoveryBudget.attempts + 1)/\(limit)）..."
         playbackRecoveryTask = Task { [weak self, requestID, item] in
             do {
-                try await Task.sleep(nanoseconds: 10_000_000_000)
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             } catch {
                 return
             }
@@ -3938,18 +4115,20 @@ final class BMusicViewModel: ObservableObject {
     }
 
     private func retryPlaybackIfStillCurrent(_ item: BMusicVideo, requestID: UUID) async {
-        guard isCurrentPlaybackRequest(requestID),
-              currentItem?.id == item.id
+        guard !Task.isCancelled, isCurrentPlaybackRequest(requestID),
+              currentItem?.id == item.id, playbackNetworkAvailable != false
         else {
             return
         }
-
+        playbackRecoveryTask = nil
+        playbackRecoveryBudget.consumeAttempt()
         await startPlayback(item, automaticRetry: true)
     }
 
     private func cancelPlaybackRecovery() {
         playbackRecoveryTask?.cancel()
         playbackRecoveryTask = nil
+        waitingForPlaybackNetwork = false
     }
 
     private func maybePrefetchNextAudio(position: Double, duration: Double) {
@@ -3967,17 +4146,20 @@ final class BMusicViewModel: ObservableObject {
         }
 
         prefetchingAudioIDs.insert(next.id)
+        let generation = audioPrefetchGeneration
         nextAudioPrefetchTask = Task { [weak self, next] in
             guard let self else { return }
             defer {
                 Task { @MainActor [weak self] in
-                    self?.prefetchingAudioIDs.remove(next.id)
-                    self?.nextAudioPrefetchTask = nil
+                    guard let self, self.audioPrefetchGeneration == generation else { return }
+                    self.prefetchingAudioIDs.remove(next.id)
+                    self.nextAudioPrefetchTask = nil
                 }
             }
 
             if await BMusicAudioCache.shared.cachedURL(for: next.id) != nil {
                 await MainActor.run {
+                    guard !Task.isCancelled, self.audioPrefetchGeneration == generation else { return }
                     _ = self.prefetchedAudioIDs.insert(next.id)
                 }
                 return
@@ -3986,6 +4168,7 @@ final class BMusicViewModel: ObservableObject {
             do {
                 try await self.cacheAudio(next)
                 await MainActor.run {
+                    guard !Task.isCancelled, self.audioPrefetchGeneration == generation else { return }
                     _ = self.prefetchedAudioIDs.insert(next.id)
                     self.refreshAudioCacheSize()
                 }
@@ -4397,7 +4580,7 @@ final class BMusicViewModel: ObservableObject {
         saveLibrary()
     }
 
-    private func appendLoadedSearchResultsToActiveQueue(_ items: [BMusicVideo]) {
+    func appendLoadedSearchResultsToActiveQueue(_ items: [BMusicVideo]) {
         guard !items.isEmpty,
               activeSearchQueueKeyword == normalizedSearchKeyword()
         else {
@@ -4405,7 +4588,16 @@ final class BMusicViewModel: ObservableObject {
         }
 
         if let currentItem {
-            applyQueueContext(results, currentItem: currentItem)
+            if playbackMode == .shuffle {
+                let known = Set(queue.map(\.id)).union(queueBaseline.map(\.id))
+                let newItems = Self.deduplicatedVideos(items).filter { !known.contains($0.id) }
+                queueBaseline.append(contentsOf: newItems)
+                queue.append(contentsOf: newItems.shuffled())
+                syncCurrentQueueIndex()
+                saveLibrary()
+            } else {
+                applyQueueContext(results, currentItem: currentItem)
+            }
         }
     }
 
@@ -4538,7 +4730,7 @@ final class BMusicViewModel: ObservableObject {
         await play(video)
     }
 
-    private func handleAudioEvent(_ event: String, payload: [String: Any]) {
+    func handleAudioEvent(_ event: String, payload: [String: Any]) {
         switch event {
         case "native-audio-state":
             let state = payload["state"] as? String ?? ""
@@ -4555,11 +4747,17 @@ final class BMusicViewModel: ObservableObject {
                 cancelPlaybackRecovery()
                 handlePlaybackEnded()
             } else if state == "buffering", let currentItem {
-                schedulePlaybackRecovery(for: currentItem, requestID: playbackRequestID, message: "网络卡顿，10 秒后自动重连...")
+                schedulePlaybackRecovery(for: currentItem, requestID: playbackRequestID, limit: 3)
             } else if state == "failed", let currentItem {
-                schedulePlaybackRecovery(for: currentItem, requestID: playbackRequestID, message: "播放失败，10 秒后自动重试...")
+                errorMessage = message
+                playbackFailureMessage = message
+                schedulePlaybackRecovery(for: currentItem, requestID: playbackRequestID, limit: payload["retryLimit"] as? Int ?? 0)
             } else if state == "playing" || state == "ready" || state == "paused" || state == "stopped" {
                 cancelPlaybackRecovery()
+                if state == "playing", errorMessage == playbackFailureMessage {
+                    errorMessage = ""
+                    playbackFailureMessage = nil
+                }
             }
         case "native-audio-progress":
             let position = payload["position"] as? Double ?? 0
@@ -4570,10 +4768,13 @@ final class BMusicViewModel: ObservableObject {
             playbackProgress.update(position: position, duration: duration)
             if isPlaying {
                 cancelPlaybackRecovery()
+                playbackRecoveryBudget.recordProgress(position: position, time: ProcessInfo.processInfo.systemUptime)
             }
             maybePrefetchNextAudio(position: position, duration: duration)
         case "native-audio-command":
-            if payload["command"] as? String == "next" {
+            if payload["command"] as? String == "retry" {
+                Task { await retryCurrentPlayback() }
+            } else if payload["command"] as? String == "next" {
                 Task { await playNext() }
             } else if payload["command"] as? String == "previous" {
                 Task { await playPrevious() }
@@ -4835,7 +5036,6 @@ struct BMusicVideo: Codable, Identifiable, Hashable {
 
         let musicTitle = (musicToplistItem["music_title"] as? String ?? "未命名歌曲").cleanedHTML()
         let singer = (musicToplistItem["singer"] as? String ?? "").cleanedHTML()
-        let sourceTitle = (musicToplistItem["creation_title"] as? String ?? "").cleanedHTML()
         let displayTitle: String
         if !singer.isEmpty {
             displayTitle = "\(musicTitle) - \(singer)"
@@ -4861,8 +5061,6 @@ struct BMusicVideo: Codable, Identifiable, Hashable {
 
         if let duration = musicToplistItem.intValue(for: "creation_duration") {
             self.duration = Double(duration).durationText
-        } else if !sourceTitle.isEmpty {
-            self.duration = sourceTitle
         } else {
             self.duration = ""
         }
@@ -5078,6 +5276,50 @@ struct BMusicListBackup: Codable {
     var name: String
     var playlistID: UUID?
     var items: [BMusicVideo]
+}
+
+enum BMusicListBackupFiles {
+    private static let prefix = "BMusicListBackups-"
+
+    static func write(_ backups: [BMusicListBackup], baseDirectory: URL = FileManager.default.temporaryDirectory) throws -> [URL] {
+        guard !backups.isEmpty else { return [] }
+        let directory = baseDirectory.appendingPathComponent("\(prefix)\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        do {
+            return try backups.enumerated().map { index, backup in
+                let name = backup.name.safeBackupFilename
+                let url = directory.appendingPathComponent("B-Music-\(index + 1)-\(name).json")
+                try encoder.encode(backup).write(to: url, options: .atomic)
+                return url
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    static func remove(_ urls: [URL], baseDirectory: URL = FileManager.default.temporaryDirectory) {
+        for directory in Set(urls.map { $0.deletingLastPathComponent().standardizedFileURL }) {
+            guard directory.lastPathComponent.hasPrefix(prefix),
+                  directory.deletingLastPathComponent().standardizedFileURL == baseDirectory.standardizedFileURL else { continue }
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
+
+    static func removeExpired(baseDirectory: URL = FileManager.default.temporaryDirectory, now: Date = Date()) {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        let directories = (try? FileManager.default.contentsOfDirectory(at: baseDirectory,
+            includingPropertiesForKeys: Array(keys))) ?? []
+        for directory in directories where directory.lastPathComponent.hasPrefix(prefix) {
+            guard let values = try? directory.resourceValues(forKeys: keys),
+                  values.isDirectory == true, values.isSymbolicLink != true,
+                  let modified = values.contentModificationDate, now.timeIntervalSince(modified) > 86400 else { continue }
+            try? FileManager.default.removeItem(at: directory)
+        }
+    }
 }
 
 struct BMusicListImportSummary {
@@ -5448,14 +5690,25 @@ private extension Error {
     }
 }
 
-private extension String {
+extension String {
     func cleanedHTML() -> String {
         let noTags = replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-        return noTags
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "&quot;", with: "\"")
-            .replacingOccurrences(of: "&#39;", with: "'")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let entities = ["amp": "&", "quot": "\"", "apos": "'", "lt": "<", "gt": ">", "nbsp": " "]
+        guard let pattern = try? NSRegularExpression(pattern: "&(#(?:[xX][0-9a-fA-F]+|[0-9]+)|amp|quot|apos|lt|gt|nbsp);") else { return noTags }
+        let original = noTags as NSString
+        let result = NSMutableString(string: noTags)
+        for match in pattern.matches(in: noTags, range: NSRange(location: 0, length: original.length)).reversed() {
+            let entity = original.substring(with: match.range(at: 1))
+            let replacement: String?
+            if entity.hasPrefix("#") {
+                let number = entity.dropFirst()
+                let isHex = number.first == "x" || number.first == "X"
+                let value = UInt32(isHex ? String(number.dropFirst()) : String(number), radix: isHex ? 16 : 10)
+                replacement = value.flatMap(UnicodeScalar.init).flatMap { $0.value > 0 ? String($0) : nil }
+            } else { replacement = entities[entity] }
+            if let replacement { result.replaceCharacters(in: match.range, with: replacement) }
+        }
+        return (result as String).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func qrUIImage() -> UIImage? {
@@ -5474,7 +5727,12 @@ private extension String {
         let cleaned = components(separatedBy: invalidCharacters)
             .joined(separator: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? "未命名列表" : cleaned
+        var result = ""
+        for character in cleaned {
+            guard result.utf8.count + String(character).utf8.count <= 160 else { break }
+            result.append(character)
+        }
+        return result.isEmpty ? "未命名列表" : result
     }
 
     var stableHash: Int {

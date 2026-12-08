@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import MediaPlayer
 import UIKit
+import AudioStreaming
 
 enum BMusicEqualizerPreset: String, CaseIterable, Identifiable, Codable {
     case off
@@ -153,6 +154,7 @@ final class NativeAudioPlayer {
     private var equalizerPreset: BMusicEqualizerPreset = .off
     private var balancedVolumes: [String: Float] = [:]
     private var wantsPlayback = false
+    private var hasPlaybackFailure = false
     private var isInterrupted = false
     private var interruptionGeneration = 0
     private var playbackInterruptionGeneration = 0
@@ -188,7 +190,7 @@ final class NativeAudioPlayer {
                 self.sendState("loading", message: "该音频需完整缓存，正在下载...")
                 self.startStreamFallbackIfReady()
             } else {
-                self.sendState("failed", message: error.localizedDescription)
+                self.sendState("failed", message: error.localizedDescription, error: error)
             }
         }
         core.onBufferingChanged = { [weak self] buffering in
@@ -277,7 +279,7 @@ final class NativeAudioPlayer {
                 } catch {
                     guard let self, self.isCurrentPlaybackRequest(requestID), !Task.isCancelled,
                           self.streamNeedsCompleteFile else { return }
-                    self.sendState("failed", message: error.localizedDescription)
+                    self.sendState("failed", message: error.localizedDescription, error: error)
                 }
             }
             return ["success": true, "streaming": true]
@@ -317,6 +319,13 @@ final class NativeAudioPlayer {
         return ["success": true]
     }
 
+    func markPlaybackFailed() {
+        hasPlaybackFailure = true
+        wantsPlayback = false
+        stopProgressTimer()
+        updateNowPlaying()
+    }
+
     func resume() -> Any {
         wantsPlayback = true
         do {
@@ -336,7 +345,7 @@ final class NativeAudioPlayer {
             sendState(core.isStreaming && !core.isPlaying ? "loading" : "playing")
             return ["success": true]
         } catch {
-            sendState("failed", message: error.localizedDescription)
+            sendState("failed", message: error.localizedDescription, error: error)
             return ["success": false]
         }
     }
@@ -367,7 +376,7 @@ final class NativeAudioPlayer {
             updateNowPlaying()
             return ["success": true, "position": core.position]
         } catch {
-            sendState("failed", message: error.localizedDescription)
+            sendState("failed", message: error.localizedDescription, error: error)
             return ["success": false]
         }
     }
@@ -387,6 +396,7 @@ final class NativeAudioPlayer {
         currentArtist = artist ?? ""
         wantsPlayback = true
         playbackInterruptionGeneration = interruptionGeneration
+        hasPlaybackFailure = false
         if isInterrupted { needsEngineRecreation = true }
         resumeAfterInterruption = isInterrupted
         loadArtwork(from: artworkURL)
@@ -447,7 +457,7 @@ final class NativeAudioPlayer {
                 try await self.prepareAudio(at: localURL, startPosition: position, requestID: requestID)
             } catch {
                 guard self.isCurrentPlaybackRequest(requestID), !Task.isCancelled else { return }
-                self.sendState("failed", message: error.localizedDescription)
+                self.sendState("failed", message: error.localizedDescription, error: error)
             }
         }
     }
@@ -619,7 +629,8 @@ final class NativeAudioPlayer {
             let (temporaryURL, response) = try await URLSession.shared.download(for: request)
             if let httpResponse = response as? HTTPURLResponse,
                !(200...299).contains(httpResponse.statusCode) {
-                throw NativeAudioError.downloadFailed("音频下载失败 HTTP \(httpResponse.statusCode)")
+                try? FileManager.default.removeItem(at: temporaryURL)
+                throw BMusicHTTPPlaybackError(status: httpResponse.statusCode)
             }
 
             let targetURL = FileManager.default.temporaryDirectory
@@ -628,6 +639,11 @@ final class NativeAudioPlayer {
             try FileManager.default.moveItem(at: temporaryURL, to: targetURL)
             return targetURL
         } catch let error as NativeAudioError {
+            throw error
+        } catch let error as BMusicHTTPPlaybackError {
+            throw error
+        } catch let error as URLError {
+            if error.code == .cancelled { throw CancellationError() }
             throw error
         } catch {
             throw NativeAudioError.downloadFailed("音频下载失败：\(error.localizedDescription)")
@@ -734,10 +750,34 @@ final class NativeAudioPlayer {
         progressTimer = nil
     }
 
-    private func sendState(_ state: String, message: String = "") {
+    nonisolated static func automaticRetryLimit(for error: Error) -> Int {
+        if let http = error as? BMusicHTTPPlaybackError {
+            if http.status == 403 { return 1 }
+            return http.status == 408 || (500...599).contains(http.status) ? 3 : 0
+        }
+        if let stream = error as? AudioPlayerError,
+           case .networkError(.failure(let underlying)) = stream {
+            return automaticRetryLimit(for: underlying)
+        }
+        let failure = error as NSError
+        if failure.domain == BMusicHTTPPlaybackError.errorDomain {
+            return automaticRetryLimit(for: BMusicHTTPPlaybackError(status: failure.code))
+        }
+        if failure.domain == "BMusicAudioEngine" { return 3 }
+        guard failure.domain == NSURLErrorDomain else { return 0 }
+        let transient: Set<URLError.Code> = [.timedOut, .cannotFindHost, .cannotConnectToHost,
+            .networkConnectionLost, .dnsLookupFailed, .notConnectedToInternet, .dataNotAllowed,
+            .internationalRoamingOff, .callIsActive]
+        return transient.contains(URLError.Code(rawValue: failure.code)) ? 3 : 0
+    }
+
+    private func sendState(_ state: String, message: String = "", error: Error? = nil) {
+        if state == "failed" { hasPlaybackFailure = true; stopProgressTimer() }
+        else if state == "playing" || state == "ready" || state == "stopped" { hasPlaybackFailure = false }
         sendEvent("native-audio-state", [
             "state": state, "title": currentTitle, "artist": currentArtist,
-            "message": message, "position": core.position, "duration": core.duration
+            "message": message, "position": core.position, "duration": core.duration,
+            "retryLimit": error.map(Self.automaticRetryLimit(for:)) ?? 0
         ])
     }
 
@@ -869,7 +909,7 @@ final class NativeAudioPlayer {
                 self.updateNowPlaying()
                 self.sendState(self.core.isPlaying ? "playing" : (self.core.isStreaming && self.wantsPlayback ? "loading" : "paused"))
             } catch {
-                self.sendState("failed", message: error.localizedDescription)
+                self.sendState("failed", message: error.localizedDescription, error: error)
             }
         }
     }
@@ -878,7 +918,8 @@ final class NativeAudioPlayer {
         let center = MPRemoteCommandCenter.shared()
         addRemoteTarget(center.playCommand) { [weak self] _ in
             guard let self else { return .commandFailed }
-            _ = self.resume()
+            if self.hasPlaybackFailure { self.sendEvent("native-audio-command", ["command": "retry"]) }
+            else { _ = self.resume() }
             return .success
         }
         addRemoteTarget(center.pauseCommand) { [weak self] _ in
@@ -888,7 +929,8 @@ final class NativeAudioPlayer {
         }
         addRemoteTarget(center.togglePlayPauseCommand) { [weak self] _ in
             guard let self else { return .commandFailed }
-            if self.wantsPlayback { _ = self.pause() } else { _ = self.resume() }
+            if self.hasPlaybackFailure { self.sendEvent("native-audio-command", ["command": "retry"]) }
+            else if self.wantsPlayback { _ = self.pause() } else { _ = self.resume() }
             return .success
         }
         center.changePlaybackPositionCommand.isEnabled = true
@@ -1144,13 +1186,17 @@ actor BMusicAudioCache {
             if let httpResponse = response as? HTTPURLResponse,
                !(200...299).contains(httpResponse.statusCode) {
                 try? fileManager.removeItem(at: temporaryURL)
-                throw NativeAudioError.downloadFailed("音频下载失败 HTTP \(httpResponse.statusCode)")
+                throw BMusicHTTPPlaybackError(status: httpResponse.statusCode)
             }
             return temporaryURL
         } catch let error as NativeAudioError {
             throw error
+        } catch let error as BMusicHTTPPlaybackError {
+            throw error
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
+        } catch let error as URLError {
+            throw error
         } catch {
             throw NativeAudioError.downloadFailed("音频下载失败：\(error.localizedDescription)")
         }

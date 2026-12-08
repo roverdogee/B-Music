@@ -35,5 +35,6 @@ if [ "$#" -eq 1 ]; then
         "$root/BMusic/BMusicProgressiveAudio.swift" "$root/BMusic/BMusicStreamPlayer.swift" \
         "$root/BMusic/BMusicAudioEngine.swift" "$root/BMusic/NativeAudioPlayer.swift" \
         "$root/Tests/BMusicStreamingSessionChecks.swift" -o "$check_dir/session-check"
+    xcrun simctl bootstatus "$1" -b
     xcrun simctl spawn "$1" "$check_dir/session-check" "http://127.0.0.1:$(cat "$check_dir/port")"
 fi

@@ -42,6 +42,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with lock:
             counts[f"{self.path}:{start}"] += 1
             attempt = counts[f"{self.path}:{start}"]
+        status = re.fullmatch(r"/status-(403|412|503)\.m4a", self.path)
+        if status:
+            self.send_error(int(status[1]))
+            return
         if self.path == "/flaky.m4a" and start == 262144 and attempt == 1:
             self.send_error(503)
             return

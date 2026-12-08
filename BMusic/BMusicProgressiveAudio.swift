@@ -1,5 +1,13 @@
 import Foundation
 
+struct BMusicHTTPPlaybackError: LocalizedError, CustomNSError {
+    let status: Int
+    static var errorDomain: String { "com.bmusic.playback.http" }
+    var errorCode: Int { status }
+    var errorUserInfo: [String: Any] { [NSLocalizedDescriptionKey: errorDescription ?? ""] }
+    var errorDescription: String? { "音频请求失败（HTTP \(status)）。" }
+}
+
 private enum BMusicProgressiveTemporaryFiles {
     static let lock = NSLock()
     static var paths: Set<String> = []
@@ -128,6 +136,9 @@ actor BMusicProgressiveResource {
         defer { try? FileManager.default.removeItem(at: temporaryURL) }
         try Task.checkCancellation()
         guard !canceled, let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        guard response.statusCode == 200 || response.statusCode == 206 else {
+            throw BMusicHTTPPlaybackError(status: response.statusCode)
+        }
         let input = try FileHandle(forReadingFrom: temporaryURL)
         defer { try? input.close() }
         if response.statusCode == 200, index == 0 {

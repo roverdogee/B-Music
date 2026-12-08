@@ -13,6 +13,7 @@ final class BMusicStreamPlayer: NSObject, AudioPlayerDelegate {
     let duration: Double
     private var savedPosition: Double
     private var initialSeek: Double
+    private var hasEntry = false
     private var gains: [Float] = Array(repeating: 0, count: 10)
     private var volume: Float
     private var wantsPlayback = false
@@ -64,6 +65,7 @@ final class BMusicStreamPlayer: NSObject, AudioPlayerDelegate {
         player?.delegate = nil
         player?.stop()
         player = nil
+        hasEntry = false
         equalizer = nil
     }
 
@@ -71,7 +73,7 @@ final class BMusicStreamPlayer: NSObject, AudioPlayerDelegate {
         savedPosition = seconds.isFinite ? min(duration, max(0, seconds)) : 0
         initialSeek = savedPosition
         finished = false
-        if let player {
+        if let player, hasEntry {
             player.seek(to: savedPosition)
             initialSeek = 0
         }
@@ -125,6 +127,7 @@ final class BMusicStreamPlayer: NSObject, AudioPlayerDelegate {
             enableLogs: ProcessInfo.processInfo.environment["BMUSIC_STREAM_DEBUG"] == "1")
         let player = AudioPlayer(configuration: configuration,
                                  networkConfiguration: BMusicStreamURLProtocol.sessionConfiguration(),
+                                 automaticallyRetriesNetworkFailures: false,
                                  streamBytesConsumed: { url, count in
                                      BMusicStreamURLProtocol.bytesConsumed(url: url, count: count)
                                  })
@@ -149,6 +152,7 @@ final class BMusicStreamPlayer: NSObject, AudioPlayerDelegate {
     nonisolated func audioPlayerDidStartPlaying(player: AudioPlayer, with entryId: AudioEntryId) {
         Task { @MainActor [weak self] in
             guard let self, self.player === player else { return }
+            self.hasEntry = true
             if self.initialSeek > 0 {
                 player.seek(to: self.initialSeek)
                 self.initialSeek = 0
@@ -180,6 +184,10 @@ final class BMusicStreamPlayer: NSObject, AudioPlayerDelegate {
     nonisolated func audioPlayerUnexpectedError(player: AudioPlayer, error: AudioPlayerError) {
         Task { @MainActor [weak self] in
             guard let self, self.player === player else { return }
+            let position = self.position
+            self.stop()
+            self.savedPosition = position
+            self.initialSeek = position
             switch error {
             case .codecError, .streamParseBytesFailure, .audioSystemError(.fileStreamError):
                 self.onFailure?(BMusicStreamNeedsCompleteFile())
